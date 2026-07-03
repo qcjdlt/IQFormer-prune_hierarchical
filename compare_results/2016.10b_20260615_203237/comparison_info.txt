@@ -1,0 +1,13 @@
+数据集:     2016.10b
+SNR范围:    [-20, 18]
+测试样本:   240000
+模型数量:   2
+
+模型[0]:  save_models/model_2016.10b_60_256_0.001_IQFormer/weight.pt  (Original)
+  参数量:   354,984
+  Avg Acc:  0.652383
+
+模型[1]:  save_models/model_2016.10b_60_256_0.001_IQFormer/weight_pruned_s_0.30.pt  (Pruned_30%)
+  参数量:   286,356 [剪枝]
+  Avg Acc:  0.651804
+

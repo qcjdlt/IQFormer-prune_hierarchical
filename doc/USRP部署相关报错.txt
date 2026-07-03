@@ -1,0 +1,242 @@
+════════════════════════════════════════════════════════════════════
+报错 #1: IndentationError — python -c 多行代码缩进
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-16
+环境: GPU服务器 (A100, IQ conda 环境)
+操作: 导出数据集样本 + 金标准 STFT 到 phase0_dataset.npz
+
+执行命令 (多行格式, 含前导空格):
+  python -c "
+    import pickle, numpy as np
+    from scipy.signal import stft
+    ..."
+
+报错:
+  File "<string>", line 2
+    import pickle, numpy as np
+  IndentationError: unexpected indent
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+python -c "..." 将引号内字符串整体作为 Python 脚本执行。首条语句 import 前
+带有 2 个前导空格, Python 解析器将其视为缩进代码块 (期望前面有 if/for/def
+等控制流语句), 但此处没有控制流语句 → IndentationError。
+
+根因: 多行命令从文档/编辑器复制时携带了排版缩进。
+
+════════════════════════════════════════════════════════════════════
+解决方案A: 单行命令 (全部分号连接, 无缩进)
+════════════════════════════════════════════════════════════════════
+
+python -c "import pickle, numpy as np; from scipy.signal import stft; data = pickle.load(open('dataset/RML2016.10a_dict.pkl', 'rb'), encoding='latin1'); classes = ['8PSK','BPSK','CPFSK','GFSK','PAM4','QAM16','QAM64','QPSK','AM-DSB','AM-SSB','WBFM']; iq_list, stft_list, label_list, snr_list = [], [], [], []; [iq_list.append(x.astype('float32')) or stft_list.append(np.expand_dims(stft(x[0,:], 1.0, 'blackman', 31, 30, 128)[2][:32,:], 0).astype('float32')) or label_list.append(classes.index(mod)) or snr_list.append(snr) for (mod,snr), samples in data.items() if mod in classes for x in samples[:20]]; np.savez('phase0_dataset.npz', iq=np.array(iq_list), stft=np.array(stft_list), label=np.array(label_list), snr=np.array(snr_list)); print(f'saved: {len(iq_list)} frames')"
+
+⚠ 单行过长且难以调试, 推荐方案B
+
+════════════════════════════════════════════════════════════════════
+推荐方案B: heredoc 写入临时 .py 文件 (无缩进问题, 易于调试)
+════════════════════════════════════════════════════════════════════
+
+cat > /tmp/export_phase0.py << 'PYEOF'
+import pickle
+import numpy as np
+from scipy.signal import stft
+
+data = pickle.load(open('dataset/RML2016.10a_dict.pkl', 'rb'), encoding='latin1')
+classes = ['8PSK','BPSK','CPFSK','GFSK','PAM4','QAM16','QAM64','QPSK','AM-DSB','AM-SSB','WBFM']
+
+iq_list, stft_list, label_list, snr_list = [], [], [], []
+
+for (mod, snr), samples in data.items():
+    if mod not in classes:
+        continue
+    for x in samples[:20]:
+        iq = x.astype('float32')
+        _, _, stp = stft(iq[0, :], 1.0, 'blackman', 31, 30, 128)
+        stft_spec = np.expand_dims(stp[:32, :], 0).astype('float32')
+        iq_list.append(iq)
+        stft_list.append(stft_spec)
+        label_list.append(classes.index(mod))
+        snr_list.append(snr)
+
+np.savez('phase0_dataset.npz',
+         iq=np.array(iq_list),
+         stft=np.array(stft_list),
+         label=np.array(label_list),
+         snr=np.array(snr_list))
+print(f'保存完成: {len(iq_list)} 帧 → phase0_dataset.npz')
+PYEOF
+
+python /tmp/export_phase0.py
+
+状态: ✅ 已解决
+
+
+════════════════════════════════════════════════════════════════════
+报错 #2: SyntaxError — Non-UTF-8 字符 '\xb6' (jetson_infer_npz.py)
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-16
+环境: Jetson AGX Orin (iqformer_venv)
+操作: 执行 python3 jetson_infer_npz.py
+
+终端输入 (三行分离 — 见报错#3):
+  python3 jetson_infer_npz.py
+        save_models/.../model_fp16.engine
+        phase0_dataset.npz
+
+报错:
+  SyntaxError: Non-UTF-8 code starting with '\xb6' in file
+  /home/zwx/IQFormer-main/jetson_infer_npz.py on line 4,
+  but no encoding declared
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+jetson_infer_npz.py §A.1 第4行原本是中文注释:
+  "用法: python3 jetson_infer_npz.py <engine_path> <npz_path>"
+
+  \xb6 = 0xB6 字节, 不是合法的 UTF-8 编码:
+    - 在 Latin-1 中 = ¶ (pilcrow 段落符号)
+    - 在 UTF-8 中, 0xB6 不是合法的起始字节 (0x80-0xBF 是续字节)
+  Python 3 默认 UTF-8 编码解析源码, 遇到非法字节直接报 SyntaxError.
+
+  最可能原因: 文件通过 cat heredoc 或 echo 写入时, 终端 LANG 非 UTF-8,
+  或复制过程中某中文字节被截断/损坏。
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+方案1 (快速绕过, 不推荐): 添加编码声明
+  sed -i '1a # -*- coding: latin-1 -*-' ~/IQFormer-main/jetson_infer_npz.py
+  ⚠ 这只告诉 Python 用 Latin-1 解码, 不修复数据损坏, 损坏字符仍存在
+
+方案2 (推荐, 根本修复): 删除并重建文件
+  rm ~/IQFormer-main/jetson_infer_npz.py
+  # 然后用 heredoc 重新写入完整脚本 (见 doc/单USRP闭环信号识别部署方案.md §A.1)
+  cat > ~/IQFormer-main/jetson_infer_npz.py << 'PYEOF'
+  # (完整脚本内容)
+  PYEOF
+
+方案3 (诊断): 先查看损坏位置
+  hexdump -C ~/IQFormer-main/jetson_infer_npz.py | head -10
+  file ~/IQFormer-main/jetson_infer_npz.py
+
+状态: ⚠ 待用户在 Jetson 上诊断并重建文件
+
+
+════════════════════════════════════════════════════════════════════
+报错 #3: 命令换行拆分 — 参数被 bash 当作独立命令
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-16
+环境: Jetson AGX Orin (iqformer_venv)
+
+终端实际输入 (三行分离):
+  python3 jetson_infer_npz.py
+        save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine
+        phase0_dataset.npz
+
+bash 将其解释为三个独立命令:
+  命令1: python3 jetson_infer_npz.py          → SyntaxError (报错#2)
+  命令2: save_models/.../model_fp16.engine    → Too many levels of symbolic links
+  命令3: phase0_dataset.npz                   → command not found
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+1. 本应为单行命令, 但参数被换行符拆成独立行
+2. Jetson 终端不支持 \ 续行符 (已知踩坑 #15), 多行粘贴时换行符被当作 Enter
+3. model_fp16.engine 报 "Too many levels of symbolic links":
+   该文件在 Jetson 上可能是一个循环或过深的符号链接
+   需在 Jetson 上检查: ls -la <路径>
+4. phase0_dataset.npz 被 bash 当作命令执行, 自然是 command not found
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+修复1: 统一使用单行命令 (板端铁律)
+  source ~/iqformer_venv/bin/activate && cd ~/IQFormer-main && python3 jetson_infer_npz.py save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine phase0_dataset.npz
+
+修复2: 检查并修复 engine 符号链接 (如果坏掉)
+  ls -la save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine
+  # 若输出显示多重 -> → 坏 symlink, 删除后用 trtexec 重新构建:
+  rm save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine
+  trtexec --onnx=save_models/model_2016.10a_60_256_0.001_IQFormer/model.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine --fp16
+
+修复3: 确认 phase0_dataset.npz 已传输到 Jetson
+  ls -lh ~/IQFormer-main/phase0_dataset.npz
+
+状态: ⚠ 待用户在 Jetson 上执行修复 (单行命令 + engine重建 + 文件确认)
+
+
+
+(iqformer_venv) zwx@ubuntu:~/IQFormer-main$ python3 jetson_infer_npz.py save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine phase0_dataset.npz
+Traceback (most recent call last):
+  File "/home/zwx/IQFormer-main/jetson_infer_npz.py", line 18, in <module>
+    with open(ENGINE_PATH, 'rb') as f:
+OSError: [Errno 40] Too many levels of symbolic links: 'save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine'
+
+
+
+
+
+
+===== 上述报错进展 =====
+#2 Non-UTF-8 ✅ 已解决 — jetson_infer_npz.py 已重建, 单行命令不再报 SyntaxError
+#3 命令拆分  ✅ 已解决 — 参数正确传递给 Python 脚本
+
+
+════════════════════════════════════════════════════════════════════
+报错 #4: OSError [Errno 40] — model_fp16.engine 符号链接损坏
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-16
+环境: Jetson AGX Orin (iqformer_venv)
+
+执行命令 (单行, 已修复#2和#3):
+  python3 jetson_infer_npz.py save_models/.../model_fp16.engine phase0_dataset.npz
+
+报错:
+  OSError: [Errno 40] Too many levels of symbolic links:
+    'save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine'
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+Errno 40 = ELOOP: 符号链接链过深或形成环路。
+model_fp16.engine 在 Jetson 上是一个损坏的符号链接, 不是实际的 engine 文件。
+Python open() 和 bash 执行均无法解析该路径。
+
+根因: 可能是之前某次操作创建了指向自身或循环的 symlink,
+或者指向的原始 engine 已被删除/移动。
+
+════════════════════════════════════════════════════════════════════
+解决方案 (在 Jetson 上执行, 全部单行命令)
+════════════════════════════════════════════════════════════════════
+
+步骤1: 删除损坏的符号链接
+  rm save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine
+
+步骤2: 确认 ONNX 模型存在
+  ls -lh save_models/model_2016.10a_60_256_0.001_IQFormer/model.onnx
+
+步骤3: 用 trtexec 重新构建 FP16 Engine (单行)
+  trtexec --onnx=save_models/model_2016.10a_60_256_0.001_IQFormer/model.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine --fp16
+
+步骤4: 确认产出为常规文件 (非 symlink)
+  file save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine
+  # 期望: ... data, 非 "symbolic link"
+
+步骤5: 重新运行推理
+  python3 jetson_infer_npz.py save_models/model_2016.10a_60_256_0.001_IQFormer/model_fp16.engine phase0_dataset.npz
+
+状态: ⚠ 待用户在 Jetson 上执行 (rm 坏链接 → trtexec 重建 → 验证)
+

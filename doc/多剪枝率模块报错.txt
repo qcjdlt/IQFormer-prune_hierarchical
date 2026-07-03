@@ -1,0 +1,169 @@
+(IQ) zhangwenxiao@A100:~/IQ$ python main.py --database_choose 2016.10a \
+    --model_path save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt \
+    --skip_train \
+    --do_prune --prune_ratio 0.15 --prune_type structured
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/main.py", line 27, in <module>
+    from utils.quantize import export_to_onnx
+  File "/home/zhangwenxiao/IQ/utils/quantize.py", line 1
+    zheg """
+         ^^^
+SyntaxError: invalid syntax
+
+# 原因: utils/quantize.py 第1行 docstring 前有脏字符 "zheg" (误输入)
+# 解决: 删除 "zheg " → 已修复
+# 状态: ✅ 已解决
+
+(IQ) zhangwenxiao@A100:~/IQ$ python main.py --database_choose 2016.10a \
+    --model_path save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt \
+    --skip_train \
+    --do_prune --prune_ratio 0.45 --prune_type structured
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+Device: cuda:0
+train_size:132000       val_size:44000  
+355,049 total parameters.
+355,049 training parameters.
+Model loaded : save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt
+
+[跳过训练] 使用已加载的模型权重, 直接进入后续流程.
+
+
+=======================================================
+  开始模型剪枝 (type=structured, ratio=0.45)
+=======================================================
+  剪枝前参数: 355,049
+  剪枝后参数: 251,204
+  压缩比:     1.41x
+  参数减少:   103,845 (29.2%)
+    network.0.0: 256→141 channels
+    network.0.1.linear: 256→141 channels
+    network.1.0: 256→141 channels
+    network.1.1: 256→141 channels
+    network.1.2.linear: 256→141 channels
+    network.2.0: 256→141 channels
+    network.2.1.linear: 256→141 channels
+
+[剪枝微调] 开始微调剪枝后模型 (epochs=5, lr=0.0001)...
+  0%|                                                                                                                                                                                                                                                                                           | 0/110 [00:00<?, ?it/s]/home/zhangwenxiao/IQ/dataset/dataset.py:98: UserWarning: Casting complex values to real discards the imaginary part (Triggered internally at /pytorch/aten/src/ATen/native/Copy.cpp:308.)
+  return torch.Tensor(self.samples[idx]),torch.Tensor(np.expand_dims(stp[:32,:],0)), self.SNR[idx], self.label[idx]
+Epoch 0:   0%|                                                                                                                                                                                                                                                                                  | 0/110 [00:00<?, ?it/s]/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/rnn.py:1162: UserWarning: RNN module weights are not part of single contiguous chunk of memory. This means they need to be compacted at every call, possibly greatly increasing memory usage. To compact weights again call flatten_parameters(). (Triggered internally at /pytorch/aten/src/ATen/native/cudnn/RNN.cpp:1479.)
+  result = _VF.lstm(
+Epoch 0: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 110/110 [00:26<00:00,  4.11it/s, loss=1.02e+5]
+Epoch:0,train_loss=2.3256713460792193,train_acc=0.3318409090909091
+  微调 Epoch 0: loss=2.3257, acc=0.3318
+Epoch 1: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 110/110 [00:24<00:00,  4.46it/s, loss=8.83e+4]
+Epoch:1,train_loss=2.005856440825896,train_acc=0.37977272727272726
+  微调 Epoch 1: loss=2.0059, acc=0.3798
+Epoch 2: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 110/110 [00:24<00:00,  4.40it/s, loss=8.28e+4]
+Epoch:2,train_loss=1.8825457778843966,train_acc=0.4107727272727273
+  微调 Epoch 2: loss=1.8825, acc=0.4108
+Epoch 3: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 110/110 [00:26<00:00,  4.14it/s, loss=7.98e+4]
+Epoch:3,train_loss=1.8145253688097,train_acc=0.43061363636363637
+  微调 Epoch 3: loss=1.8145, acc=0.4306
+Epoch 4: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 110/110 [00:25<00:00,  4.35it/s, loss=7.77e+4]
+Epoch:4,train_loss=1.7659367612817072,train_acc=0.44738636363636364
+  微调 Epoch 4: loss=1.7659, acc=0.4474
+[剪枝] 模型已保存至: save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_0.45.pt
+
+Avg_test_time: 0.0005174590078267184
+test_acc=0.6085454545454545
+
+# 问题: 程序执行完成(test_acc已打印)但不回退到shell提示符
+# ═══════════════════════════════════════════════════════════════
+
+# 原因: test_acc 打印后进入 per-SNR 循环, 对20个SNR级别各执行:
+#   ① confusion_matrix + plot_confusion_matrix (plt.savefig)
+#   ② sklearn.manifold.TSNE.fit_transform() — 在数千样本上降维
+#   ③ plot_tsne (plt.savefig)
+#   TSNE计算极其耗时(每次1-3分钟), 20次=20-60分钟无输出现象上像死机
+
+# 解决:
+#   1. 添加 --skip_plot 参数: 跳过混淆矩阵和t-SNE可视化
+#      剪枝实验只需精度数据, 不需要可视化
+#      用法: python main.py ... --skip_train --do_prune --prune_ratio 0.45 --skip_plot
+#   2. matplotlib后端修复 (辅助): import matplotlib; matplotlib.use('Agg')
+#   3. Test_mod_SNR.csv 保存从循环内移到循环外 (修复每次迭代覆盖的bug)
+#
+#   状态: ✅ 已修复
+
+# 影响范围:
+#   - main.py: 新增 --skip_plot 参数, 可视化代码加 if not args.skip_plot 守卫
+
+(IQ) zhangwenxiao@A100:~/IQ$   python main.py --database_choose 2016.10b \
+      --model_path save_models/model_2016.10b_60_256_0.001_IQFormer/weight.pt \
+      --skip_train --do_prune --prune_ratio 0.30 --prune_type structured \
+      --finetune_epochs 30 --skip_plot
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+Device: cuda:0
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/main.py", line 159, in <module>
+    data = pickle.load(f, encoding='latin1')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_pickle.UnpicklingError: pickle data was truncated
+
+
+# 原因: RML2016.10b.dat 文件损坏/截断 (约3.3GB, 传输过程中断或磁盘空间不足)
+# 验证方法:
+#   1. 检查文件大小: ls -lh dataset/RML2016.10b.dat  (预期约3.3GB)
+#   2. 用 python 快速检测:
+#        python -c "import pickle; pickle.load(open('dataset/RML2016.10b.dat','rb'))"
+#   3. 对比源文件 md5sum (PC端 vs 服务器端)
+
+# 解决:
+#   1. 重新从源下载/传输 RML2016.10b.dat
+#   2. 如果原始文件也损坏, 从官方源重新下载:
+#      https://www.deepsig.ai/datasets (RML2016.10b)
+#   3. 传输大文件建议用 rsync --partial (支持断点续传):
+#        rsync -avP --partial dataset/RML2016.10b.dat user@server:~/IQ/dataset/
+
+# 状态: ✅ 已修复 (2026-06-15, main.py 第340-403行)
+
+# 临时方案: 先用 2016.10a 数据集完成多剪枝率实验
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 2026.10b 剪枝精度崩溃 — 三Bug根因分析与修复 (2026-06-15)
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# 现象:
+#   2016.10b 原始精度65.24%, 剪枝后全SNR拉平到~10%(随机线)
+#   15%/30%/45%/60%结构化+非结构化30%全部崩溃, 且与剪枝力度无关
+#
+# 根因: 三个并发Bug在 main.py 的微调阶段(原第342-385行):
+#
+#   Bug #1 — 数据泄漏 (原第358-359行):
+#     微调在 test_loader 上执行 train_epoch()
+#     → 测试集被模型"见过" → 评估结果无效
+#     → 与训练集分布不匹配进一步加大了发散风险
+#
+#   Bug #2 — 只追踪最优却从不保存 (原第366-384行):
+#     循环中 best_ft_acc 被追踪, 但 torch.save() 在循环外
+#     → 永远保存末轮权重, 发散后存的就是垃圾
+#     → 微调前几轮可能已恢复精度, 但被后续发散覆盖
+#
+#   Bug #3 — AdamW weight_decay=0.01 破坏剪枝权重 (原第349行):
+#     AdamW 默认 weight_decay=0.01 对所有权重施加L2惩罚
+#     → 剪枝后仅存的重要通道被持续推向零
+#     → 结构化剪枝+weight_decay的组合效应是灾难性的
+#
+# 修复 (main.py 第340-403行, 2026-06-15):
+#
+#   修复1: train_epoch 改用 train_loader (替换 test_loader)
+#   修复2: 微调最优轮保存为 weight_ft_best.pt, 循环结束后加载并删除
+#   修复3: AdamW weight_decay=0.0
+#   附加: 用 val_loader 做微调期间的验证评估 (替代直接看训练acc)
+#   附加: scheduler_finetune 改用 val_loss (而非 train_loss)
+#   附加: train_loader/val_loader 移到微调后才 delete
+#
+# 状态: ✅ 已修复 (2026-06-15)
+

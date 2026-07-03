@@ -1,0 +1,29 @@
+数据集:     2016.10a
+SNR范围:    [-20, 18]
+测试样本:   44000
+模型数量:   6
+
+模型[0]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt  (Original)
+  参数量:   355,049
+  Avg Acc:  0.637023
+
+模型[1]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_s_0.15.pt  (Pruned_s 15%)
+  参数量:   320,735 [剪枝]
+  Avg Acc:  0.604909
+
+模型[2]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_s_0.30.pt  (Pruned_s 30%)
+  参数量:   286,421 [剪枝]
+  Avg Acc:  0.605455
+
+模型[3]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_s_0.45.pt  (Pruned_s 45%)
+  参数量:   251,204 [剪枝]
+  Avg Acc:  0.608545
+
+模型[4]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_s_0.60.pt  (Pruned_s 60%)
+  参数量:   216,890 [剪枝]
+  Avg Acc:  0.612318
+
+模型[5]:  save_models/model_2016.10a_60_256_0.001_IQFormer/weight_pruned_s_0.80.pt  (Pruned_s 80%)
+  参数量:   170,837 [剪枝]
+  Avg Acc:  0.635727
+

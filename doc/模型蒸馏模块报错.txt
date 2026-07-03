@@ -1,0 +1,502 @@
+════════════════════════════════════════════════════════════════════
+报错 #1: ValueError — in_channels must be divisible by groups
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-22
+环境: GPU服务器 (A100, IQ conda)
+操作: compare_models.py 对比 Original vs 蒸馏后 tiny 模型
+
+命令:
+  python compare_models.py \
+      --models save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt \
+               save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_pruned_s_0.90/weight.pt \
+      --labels "Original" "Pruned_90%_tiny" \
+      --dataset 2016.10a
+
+报错:
+  Traceback (most recent call last):
+    File "compare_models.py", line 335, in main
+      model, n_params, is_pruned = load_model_robust(
+    File "utils/model_loader.py", line 96, in load_model_robust
+      new_conv = nn.Conv1d(
+    File "torch/nn/modules/conv.py", line 108, in __init__
+      raise ValueError("in_channels must be divisible by groups")
+  ValueError: in_channels must be divisible by groups
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+1. load_model_robust() 为解决剪枝权重加载问题, 先构造标准 IQFormer
+   (embed_dims=[64,64,64]), 再对比 state_dict 逐 key 检测 shape 变化,
+   对 mismatched Conv1d 新建层替换。
+
+2. 蒸馏后的 tiny 模型 embed_dims=[32,32,32]:
+   - depthwise conv (ConvEncoder_IQ.dwconv, LocalRepresentation.dwconv):
+     标准: in_channels=64, groups=64  → 64/64=1 ✓
+     tiny:  in_channels=32, groups=64  → 32/64=0.5  ❌ 崩溃
+
+3. load_model_robust:103 硬编码 groups=old_conv.groups
+   old_conv 来自标准模型 (groups=64), in_ch 来自 state_dict (32)
+   → torch 检查 in_channels % groups == 0 → 失败
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+修改 utils/model_loader.py:95-105. 检测 depthwise conv:
+  if old_conv.groups == old_conv.in_channels and old_conv.groups > 1:
+      groups = in_ch    # depthwise: groups 必须 = in_channels
+  else:
+      groups = old_conv.groups
+
+状态: ✅ 已修复
+
+
+════════════════════════════════════════════════════════════════════
+报错 #2: UserWarning — 复数值转实数丢弃虚部
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-22
+环境: GPU服务器 (A100, IQ conda)
+
+警告:
+  dataset/dataset.py:98: UserWarning: Casting complex values to real
+  discards the imaginary part
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+服务器 dataset/dataset.py 仍为旧版代码:
+  stft(iq[0,:], 1.0, 'blackman', 31, 30, 128)  ← 仅 I 通道, 复数返回值
+
+新版已修复为:
+  stft(iq[0,:]+1j*iq[1,:], ...) → np.abs(stp[:32,:])  ← 取幅度
+
+服务器需要同步最新 dataset/dataset.py。
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+服务器端执行:
+  scp dataset/dataset.py zhangwenxiao@A100:~/IQ/dataset/
+  scp utils/model_loader.py zhangwenxiao@A100:~/IQ/utils/
+
+
+
+
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/compare_models.py", line 424, in <module>
+    main()
+  File "/home/zhangwenxiao/IQ/compare_models.py", line 335, in main
+    model, n_params, is_pruned = load_model_robust(
+                                 ^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/utils/model_loader.py", line 122, in load_model_robust
+    model.load_state_dict(state_dict)
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 2638, in load_state_dict
+    raise RuntimeError(
+RuntimeError: Error(s) in loading state_dict for IQFormer:
+        Missing key(s) in state_dict: "network.0.0.layer_scale", "network.0.0.dwconv.weight", "network.0.0.dwconv.bias", "network.0.0.norm.weight", "network.0.0.norm.bias", "network.0.0.norm.running_mean", "network.0.0.norm.running_var", "network.0.0.pwconv1.weight", "network.0.0.pwconv1.bias", "network.0.0.pwconv2.weight", "network.0.0.pwconv2.bias", "network.0.1.local_representation.layer_scale", "network.0.1.local_representation.dwconv.weight", "network.0.1.local_representation.dwconv.bias", "network.0.1.local_representation.norm.weight", "network.0.1.local_representation.norm.bias", "network.0.1.local_representation.norm.running_mean", "network.0.1.local_representation.norm.running_var", "network.0.1.local_representation.pwconv1.weight", "network.0.1.local_representation.pwconv1.bias", "network.0.1.local_representation.pwconv2.weight", "network.0.1.local_representation.pwconv2.bias", "network.0.1.attn.w_g", "network.0.1.attn.to_query.weight", "network.0.1.attn.to_query.bias", "network.0.1.attn.to_key.weight", "network.0.1.attn.to_key.bias", "network.0.1.attn.Proj.weight", "network.0.1.attn.Proj.bias", "network.0.1.attn.final.weight", "network.0.1.attn.final.bias", "network.0.1.linear.norm1.weight", "network.0.1.linear.norm1.bias", "network.0.1.linear.norm1.running_mean", "network.0.1.linear.norm1.running_var", "network.0.1.linear.fc1.weight", "network.0.1.linear.fc1.bias", "network.0.1.linear.fc2.weight", "network.0.1.linear.fc2.bias", "network.1.0.layer_scale", "network.1.0.dwconv.weight", "network.1.0.dwconv.bias", "network.1.0.norm.weight", "network.1.0.norm.bias", "network.1.0.norm.running_mean", "network.1.0.norm.running_var", "network.1.0.pwconv1.weight", "network.1.0.pwconv1.bias", "network.1.0.pwconv2.weight", "network.1.0.pwconv2.bias", "network.1.1.layer_scale", "network.1.1.dwconv.weight", "network.1.1.dwconv.bias", "network.1.1.norm.weight", "network.1.1.norm.bias", "network.1.1.norm.running_mean", "network.1.1.norm.running_var", "network.1.1.pwconv1.weight", "network.1.1.pwconv1.bias", "network.1.1.pwconv2.weight", "network.1.1.pwconv2.bias", "network.1.2.local_representation.layer_scale", "network.1.2.local_representation.dwconv.weight", "network.1.2.local_representation.dwconv.bias", "network.1.2.local_representation.norm.weight", "network.1.2.local_representation.norm.bias", "network.1.2.local_representation.norm.running_mean", "network.1.2.local_representation.norm.running_var", "network.1.2.local_representation.pwconv1.weight", "network.1.2.local_representation.pwconv1.bias", "network.1.2.local_representation.pwconv2.weight", "network.1.2.local_representation.pwconv2.bias", "network.1.2.attn.w_g", "network.1.2.attn.to_query.weight", "network.1.2.attn.to_query.bias", "network.1.2.attn.to_key.weight", "network.1.2.attn.to_key.bias", "network.1.2.attn.Proj.weight", "network.1.2.attn.Proj.bias", "network.1.2.attn.final.weight", "network.1.2.attn.final.bias", "network.1.2.linear.norm1.weight", "network.1.2.linear.norm1.bias", "network.1.2.linear.norm1.running_mean", "network.1.2.linear.norm1.running_var", "network.1.2.linear.fc1.weight", "network.1.2.linear.fc1.bias", "network.1.2.linear.fc2.weight", "network.1.2.linear.fc2.bias", "network.2.0.layer_scale", "network.2.0.dwconv.weight", "network.2.0.dwconv.bias", "network.2.0.norm.weight", "network.2.0.norm.bias", "network.2.0.norm.running_mean", "network.2.0.norm.running_var", "network.2.0.pwconv1.weight", "network.2.0.pwconv1.bias", "network.2.0.pwconv2.weight", "network.2.0.pwconv2.bias", "network.2.1.local_representation.layer_scale", "network.2.1.local_representation.dwconv.weight", "network.2.1.local_representation.dwconv.bias", "network.2.1.local_representation.norm.weight", "network.2.1.local_representation.norm.bias", "network.2.1.local_representation.norm.running_mean", "network.2.1.local_representation.norm.running_var", "network.2.1.local_representation.pwconv1.weight", "network.2.1.local_representation.pwconv1.bias", "network.2.1.local_representation.pwconv2.weight", "network.2.1.local_representation.pwconv2.bias", "network.2.1.attn.w_g", "network.2.1.attn.to_query.weight", "network.2.1.attn.to_query.bias", "network.2.1.attn.to_key.weight", "network.2.1.attn.to_key.bias", "network.2.1.attn.Proj.weight", "network.2.1.attn.Proj.bias", "network.2.1.attn.final.weight", "network.2.1.attn.final.bias", "network.2.1.linear.norm1.weight", "network.2.1.linear.norm1.bias", "network.2.1.linear.norm1.running_mean", "network.2.1.linear.norm1.running_var", "network.2.1.linear.fc1.weight", "network.2.1.linear.fc1.bias", "network.2.1.linear.fc2.weight", "network.2.1.linear.fc2.bias". 
+        Unexpected key(s) in state_dict: "network.0.0.local_representation.layer_scale", "network.0.0.local_representation.dwconv.weight", "network.0.0.local_representation.dwconv.bias", "network.0.0.local_representation.norm.weight", "network.0.0.local_representation.norm.bias", "network.0.0.local_representation.norm.running_mean", "network.0.0.local_representation.norm.running_var", "network.0.0.local_representation.norm.num_batches_tracked", "network.0.0.local_representation.pwconv1.weight", "network.0.0.local_representation.pwconv1.bias", "network.0.0.local_representation.pwconv2.weight", "network.0.0.local_representation.pwconv2.bias", "network.0.0.attn.w_g", "network.0.0.attn.to_query.weight", "network.0.0.attn.to_query.bias", "network.0.0.attn.to_key.weight", "network.0.0.attn.to_key.bias", "network.0.0.attn.Proj.weight", "network.0.0.attn.Proj.bias", "network.0.0.attn.final.weight", "network.0.0.attn.final.bias", "network.0.0.linear.norm1.weight", "network.0.0.linear.norm1.bias", "network.0.0.linear.norm1.running_mean", "network.0.0.linear.norm1.running_var", "network.0.0.linear.norm1.num_batches_tracked", "network.0.0.linear.fc1.weight", "network.0.0.linear.fc1.bias", "network.0.0.linear.fc2.weight", "network.0.0.linear.fc2.bias", "network.1.0.local_representation.layer_scale", "network.1.0.local_representation.dwconv.weight", "network.1.0.local_representation.dwconv.bias", "network.1.0.local_representation.norm.weight", "network.1.0.local_representation.norm.bias", "network.1.0.local_representation.norm.running_mean", "network.1.0.local_representation.norm.running_var", "network.1.0.local_representation.norm.num_batches_tracked", "network.1.0.local_representation.pwconv1.weight", "network.1.0.local_representation.pwconv1.bias", "network.1.0.local_representation.pwconv2.weight", "network.1.0.local_representation.pwconv2.bias", "network.1.0.attn.w_g", "network.1.0.attn.to_query.weight", "network.1.0.attn.to_query.bias", "network.1.0.attn.to_key.weight", "network.1.0.attn.to_key.bias", "network.1.0.attn.Proj.weight", "network.1.0.attn.Proj.bias", "network.1.0.attn.final.weight", "network.1.0.attn.final.bias", "network.1.0.linear.norm1.weight", "network.1.0.linear.norm1.bias", "network.1.0.linear.norm1.running_mean", "network.1.0.linear.norm1.running_var", "network.1.0.linear.norm1.num_batches_tracked", "network.1.0.linear.fc1.weight", "network.1.0.linear.fc1.bias", "network.1.0.linear.fc2.weight", "network.1.0.linear.fc2.bias", "network.2.0.local_representation.layer_scale", "network.2.0.local_representation.dwconv.weight", "network.2.0.local_representation.dwconv.bias", "network.2.0.local_representation.norm.weight", "network.2.0.local_representation.norm.bias", "network.2.0.local_representation.norm.running_mean", "network.2.0.local_representation.norm.running_var", "network.2.0.local_representation.norm.num_batches_tracked", "network.2.0.local_representation.pwconv1.weight", "network.2.0.local_representation.pwconv1.bias", "network.2.0.local_representation.pwconv2.weight", "network.2.0.local_representation.pwconv2.bias", "network.2.0.attn.w_g", "network.2.0.attn.to_query.weight", "network.2.0.attn.to_query.bias", "network.2.0.attn.to_key.weight", "network.2.0.attn.to_key.bias", "network.2.0.attn.Proj.weight", "network.2.0.attn.Proj.bias", "network.2.0.attn.final.weight", "network.2.0.attn.final.bias", "network.2.0.linear.norm1.weight", "network.2.0.linear.norm1.bias", "network.2.0.linear.norm1.running_mean", "network.2.0.linear.norm1.running_var", "network.2.0.linear.norm1.num_batches_tracked", "network.2.0.linear.fc1.weight", "network.2.0.linear.fc1.bias", "network.2.0.linear.fc2.weight", "network.2.0.linear.fc2.bias". 
+        size mismatch for patch_embedIQ.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.0.weight: copying a param with shape torch.Size([4, 1, 32, 1]) from checkpoint, the shape in current model is torch.Size([8, 1, 32, 1]).
+        size mismatch for patch_embedSTFT.0.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for fusion.Conv.1.weight: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_mean: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_var: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for patch_LSTM.weight_ih_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1_reverse: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for norm.weight: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.bias: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_mean: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_var: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for head.weight: copying a param with shape torch.Size([11, 32]) from checkpoint, the shape in current model is torch.Size([11, 64]).
+
+
+
+
+状态: ⚠ 待用户同步文件到服务器
+
+
+════════════════════════════════════════════════════════════════════
+报错 #3: RuntimeError — load_state_dict 大范围 key 缺失/不匹配
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-22
+环境: GPU服务器 (A100, IQ conda)
+操作: 报错 #1 已修复 (groups), 继续运行后出现新错误
+
+报错:
+  RuntimeError: Error(s) in loading state_dict for IQFormer:
+    Missing key(s): network.0.0.layer_scale, network.0.0.dwconv.weight, ...
+    Unexpected key(s): network.0.0.local_representation.layer_scale,
+                      network.0.0.attn.w_g, ...
+    size mismatch for patch_embedIQ ... (4 vs 8)
+    size mismatch for patch_LSTM ... (64 vs 128)
+    size mismatch for head.weight: [11,32] vs [11,64]
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+load_model_robust() 设计前提: 模型架构不变, 只有 Conv1d 通道数变化
+(剪枝场景)。蒸馏后的 tiny 模型架构完全不同:
+
+  标准 vs tiny:
+    embed_dims:  [64,64,64]  vs  [32,32,32]
+    layers:      [2,3,2]     vs  [1,1,1]
+    stem输出:    8+8=16 ch   vs  4+4=8 ch
+    LSTM input:  32          vs  16
+    head:        [11,64]     vs  [11,32]
+
+网络结构也完全不同:
+  标准 network[0]: [ConvEncoder_IQ, IQFormer_Encoder]   (2 block)
+  tiny  network[0]: [IQFormer_Encoder]                   (1 block)
+
+→ load_model_robust 仅替换 Conv1d 层, 无法处理 Linear/LSTM/BN 的结构性变化
+→ 需要识别模型类型, 从头构建正确架构再加载权重
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+修改 compare_models.py:
+  1. 新增 IQFORMER_STUDENT_CONFIGS (与 distill.py 一致)
+  2. 新增 _detect_model_variant(weight_path): 从路径名自动识别变体类型
+  3. 新增 _build_iqformer_variant(config): 按配置构造 IQFormer
+  4. 新增 _load_model_smart():
+     - 标准/剪枝模型 → load_model_robust (原有逻辑)
+     - tiny/small/medium → 直接构建正确架构 + load_state_dict
+  5. compare_models 调用 load_model_robust → _load_model_smart
+
+检测逻辑: 路径名含 "IQFormer_tiny" → tiny 配置, 以此类推
+
+
+
+(IQ) zhangwenxiao@A100:~/IQ$ python main.py --database_choose 2016.10a \
+    --model_path save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_pruned_s_0.90/weight.pt --skip_train --export_onnx
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+Device: cuda:0
+train_size:132000       val_size:44000  
+355,049 total parameters.
+355,049 training parameters.
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/main.py", line 238, in <module>
+    model.load_state_dict(torch.load(args.model_path, map_location=device))
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 2638, in load_state_dict
+    raise RuntimeError(
+RuntimeError: Error(s) in loading state_dict for IQFormer:
+        Missing key(s) in state_dict: "network.0.0.layer_scale", "network.0.0.dwconv.weight", "network.0.0.dwconv.bias", "network.0.0.norm.weight", "network.0.0.norm.bias", "network.0.0.norm.running_mean", "network.0.0.norm.running_var", "network.0.0.pwconv1.weight", "network.0.0.pwconv1.bias", "network.0.0.pwconv2.weight", "network.0.0.pwconv2.bias", "network.0.1.local_representation.layer_scale", "network.0.1.local_representation.dwconv.weight", "network.0.1.local_representation.dwconv.bias", "network.0.1.local_representation.norm.weight", "network.0.1.local_representation.norm.bias", "network.0.1.local_representation.norm.running_mean", "network.0.1.local_representation.norm.running_var", "network.0.1.local_representation.pwconv1.weight", "network.0.1.local_representation.pwconv1.bias", "network.0.1.local_representation.pwconv2.weight", "network.0.1.local_representation.pwconv2.bias", "network.0.1.attn.w_g", "network.0.1.attn.to_query.weight", "network.0.1.attn.to_query.bias", "network.0.1.attn.to_key.weight", "network.0.1.attn.to_key.bias", "network.0.1.attn.Proj.weight", "network.0.1.attn.Proj.bias", "network.0.1.attn.final.weight", "network.0.1.attn.final.bias", "network.0.1.linear.norm1.weight", "network.0.1.linear.norm1.bias", "network.0.1.linear.norm1.running_mean", "network.0.1.linear.norm1.running_var", "network.0.1.linear.fc1.weight", "network.0.1.linear.fc1.bias", "network.0.1.linear.fc2.weight", "network.0.1.linear.fc2.bias", "network.1.0.layer_scale", "network.1.0.dwconv.weight", "network.1.0.dwconv.bias", "network.1.0.norm.weight", "network.1.0.norm.bias", "network.1.0.norm.running_mean", "network.1.0.norm.running_var", "network.1.0.pwconv1.weight", "network.1.0.pwconv1.bias", "network.1.0.pwconv2.weight", "network.1.0.pwconv2.bias", "network.1.1.layer_scale", "network.1.1.dwconv.weight", "network.1.1.dwconv.bias", "network.1.1.norm.weight", "network.1.1.norm.bias", "network.1.1.norm.running_mean", "network.1.1.norm.running_var", "network.1.1.pwconv1.weight", "network.1.1.pwconv1.bias", "network.1.1.pwconv2.weight", "network.1.1.pwconv2.bias", "network.1.2.local_representation.layer_scale", "network.1.2.local_representation.dwconv.weight", "network.1.2.local_representation.dwconv.bias", "network.1.2.local_representation.norm.weight", "network.1.2.local_representation.norm.bias", "network.1.2.local_representation.norm.running_mean", "network.1.2.local_representation.norm.running_var", "network.1.2.local_representation.pwconv1.weight", "network.1.2.local_representation.pwconv1.bias", "network.1.2.local_representation.pwconv2.weight", "network.1.2.local_representation.pwconv2.bias", "network.1.2.attn.w_g", "network.1.2.attn.to_query.weight", "network.1.2.attn.to_query.bias", "network.1.2.attn.to_key.weight", "network.1.2.attn.to_key.bias", "network.1.2.attn.Proj.weight", "network.1.2.attn.Proj.bias", "network.1.2.attn.final.weight", "network.1.2.attn.final.bias", "network.1.2.linear.norm1.weight", "network.1.2.linear.norm1.bias", "network.1.2.linear.norm1.running_mean", "network.1.2.linear.norm1.running_var", "network.1.2.linear.fc1.weight", "network.1.2.linear.fc1.bias", "network.1.2.linear.fc2.weight", "network.1.2.linear.fc2.bias", "network.2.0.layer_scale", "network.2.0.dwconv.weight", "network.2.0.dwconv.bias", "network.2.0.norm.weight", "network.2.0.norm.bias", "network.2.0.norm.running_mean", "network.2.0.norm.running_var", "network.2.0.pwconv1.weight", "network.2.0.pwconv1.bias", "network.2.0.pwconv2.weight", "network.2.0.pwconv2.bias", "network.2.1.local_representation.layer_scale", "network.2.1.local_representation.dwconv.weight", "network.2.1.local_representation.dwconv.bias", "network.2.1.local_representation.norm.weight", "network.2.1.local_representation.norm.bias", "network.2.1.local_representation.norm.running_mean", "network.2.1.local_representation.norm.running_var", "network.2.1.local_representation.pwconv1.weight", "network.2.1.local_representation.pwconv1.bias", "network.2.1.local_representation.pwconv2.weight", "network.2.1.local_representation.pwconv2.bias", "network.2.1.attn.w_g", "network.2.1.attn.to_query.weight", "network.2.1.attn.to_query.bias", "network.2.1.attn.to_key.weight", "network.2.1.attn.to_key.bias", "network.2.1.attn.Proj.weight", "network.2.1.attn.Proj.bias", "network.2.1.attn.final.weight", "network.2.1.attn.final.bias", "network.2.1.linear.norm1.weight", "network.2.1.linear.norm1.bias", "network.2.1.linear.norm1.running_mean", "network.2.1.linear.norm1.running_var", "network.2.1.linear.fc1.weight", "network.2.1.linear.fc1.bias", "network.2.1.linear.fc2.weight", "network.2.1.linear.fc2.bias". 
+        Unexpected key(s) in state_dict: "network.0.0.local_representation.layer_scale", "network.0.0.local_representation.dwconv.weight", "network.0.0.local_representation.dwconv.bias", "network.0.0.local_representation.norm.weight", "network.0.0.local_representation.norm.bias", "network.0.0.local_representation.norm.running_mean", "network.0.0.local_representation.norm.running_var", "network.0.0.local_representation.norm.num_batches_tracked", "network.0.0.local_representation.pwconv1.weight", "network.0.0.local_representation.pwconv1.bias", "network.0.0.local_representation.pwconv2.weight", "network.0.0.local_representation.pwconv2.bias", "network.0.0.attn.w_g", "network.0.0.attn.to_query.weight", "network.0.0.attn.to_query.bias", "network.0.0.attn.to_key.weight", "network.0.0.attn.to_key.bias", "network.0.0.attn.Proj.weight", "network.0.0.attn.Proj.bias", "network.0.0.attn.final.weight", "network.0.0.attn.final.bias", "network.0.0.linear.norm1.weight", "network.0.0.linear.norm1.bias", "network.0.0.linear.norm1.running_mean", "network.0.0.linear.norm1.running_var", "network.0.0.linear.norm1.num_batches_tracked", "network.0.0.linear.fc1.weight", "network.0.0.linear.fc1.bias", "network.0.0.linear.fc2.weight", "network.0.0.linear.fc2.bias", "network.1.0.local_representation.layer_scale", "network.1.0.local_representation.dwconv.weight", "network.1.0.local_representation.dwconv.bias", "network.1.0.local_representation.norm.weight", "network.1.0.local_representation.norm.bias", "network.1.0.local_representation.norm.running_mean", "network.1.0.local_representation.norm.running_var", "network.1.0.local_representation.norm.num_batches_tracked", "network.1.0.local_representation.pwconv1.weight", "network.1.0.local_representation.pwconv1.bias", "network.1.0.local_representation.pwconv2.weight", "network.1.0.local_representation.pwconv2.bias", "network.1.0.attn.w_g", "network.1.0.attn.to_query.weight", "network.1.0.attn.to_query.bias", "network.1.0.attn.to_key.weight", "network.1.0.attn.to_key.bias", "network.1.0.attn.Proj.weight", "network.1.0.attn.Proj.bias", "network.1.0.attn.final.weight", "network.1.0.attn.final.bias", "network.1.0.linear.norm1.weight", "network.1.0.linear.norm1.bias", "network.1.0.linear.norm1.running_mean", "network.1.0.linear.norm1.running_var", "network.1.0.linear.norm1.num_batches_tracked", "network.1.0.linear.fc1.weight", "network.1.0.linear.fc1.bias", "network.1.0.linear.fc2.weight", "network.1.0.linear.fc2.bias", "network.2.0.local_representation.layer_scale", "network.2.0.local_representation.dwconv.weight", "network.2.0.local_representation.dwconv.bias", "network.2.0.local_representation.norm.weight", "network.2.0.local_representation.norm.bias", "network.2.0.local_representation.norm.running_mean", "network.2.0.local_representation.norm.running_var", "network.2.0.local_representation.norm.num_batches_tracked", "network.2.0.local_representation.pwconv1.weight", "network.2.0.local_representation.pwconv1.bias", "network.2.0.local_representation.pwconv2.weight", "network.2.0.local_representation.pwconv2.bias", "network.2.0.attn.w_g", "network.2.0.attn.to_query.weight", "network.2.0.attn.to_query.bias", "network.2.0.attn.to_key.weight", "network.2.0.attn.to_key.bias", "network.2.0.attn.Proj.weight", "network.2.0.attn.Proj.bias", "network.2.0.attn.final.weight", "network.2.0.attn.final.bias", "network.2.0.linear.norm1.weight", "network.2.0.linear.norm1.bias", "network.2.0.linear.norm1.running_mean", "network.2.0.linear.norm1.running_var", "network.2.0.linear.norm1.num_batches_tracked", "network.2.0.linear.fc1.weight", "network.2.0.linear.fc1.bias", "network.2.0.linear.fc2.weight", "network.2.0.linear.fc2.bias". 
+        size mismatch for patch_embedIQ.0.weight: copying a param with shape torch.Size([4, 1, 5]) from checkpoint, the shape in current model is torch.Size([8, 1, 5]).
+        size mismatch for patch_embedIQ.0.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.0.weight: copying a param with shape torch.Size([4, 1, 32, 1]) from checkpoint, the shape in current model is torch.Size([8, 1, 32, 1]).
+        size mismatch for patch_embedSTFT.0.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for fusion.Conv.0.weight: copying a param with shape torch.Size([16, 8, 1]) from checkpoint, the shape in current model is torch.Size([32, 16, 1]).
+        size mismatch for fusion.Conv.0.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.weight: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_mean: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_var: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.3.weight: copying a param with shape torch.Size([16, 16, 1]) from checkpoint, the shape in current model is torch.Size([32, 32, 1]).
+        size mismatch for fusion.Conv.3.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for patch_LSTM.weight_ih_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1_reverse: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for norm.weight: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.bias: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_mean: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_var: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for head.weight: copying a param with shape torch.Size([11, 32]) from checkpoint, the shape in current model is torch.Size([11, 64]).
+
+
+状态: ✅ 已修复
+
+
+════════════════════════════════════════════════════════════════════
+报错 #4: RuntimeError — main.py --export_onnx 蒸馏后模型报 state_dict 不匹配
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-23
+环境: GPU服务器 (A100, IQ conda)
+操作: python main.py --database_choose 2016.10a \
+    --model_path save_models/...IQFormer_tiny_KD_pruned_s_0.90/weight.pt \
+    --skip_train --export_onnx
+
+报错:
+  RuntimeError: Error(s) in loading state_dict for IQFormer:
+    Missing key(s): network.0.0.layer_scale, network.0.0.dwconv.weight, ...
+    Unexpected key(s): network.0.0.local_representation.layer_scale, ...
+    size mismatch for patch_embedIQ ... (4 vs 8)
+    size mismatch for patch_LSTM ... (64 vs 128)
+    size mismatch for head.weight: [11,32] vs [11,64]
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+1. main.py 总是构建标准 IQFormer (embed_dims=[64,64,64], layers=[2,3,2])
+2. 蒸馏后的 tiny 模型架构完全不同: dims=[32,32,32], layers=[1,1,1]
+   标准 vs tiny 网络结构也不同:
+     network[0]: [ConvEncoder, IQFormer_Encoder] vs [IQFormer_Encoder]
+3. model.load_state_dict() 尝试将 tiny state_dict 加载到标准架构
+   → key 完全错位 → RuntimeError
+
+4. 这与报错 #3 根因相同, compare_models.py 已通过
+   _load_model_smart() 修复, 但 main.py 缺少同样机制
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+修改 main.py:
+  1. 新增 _IQFORMER_VARIANT_CONFIGS (与 distill.py 一致):
+     tiny:    dims=[32,32,32], layers=[1,1,1], mlp_ratios=2
+     small:   dims=[48,48,48], layers=[1,2,1], mlp_ratios=3
+     medium:  dims=[64,64,64], layers=[2,2,1], mlp_ratios=3
+
+  2. 新增 _detect_model_variant(weight_path):
+     从路径名正则匹配 IQFormer_tiny/small/medium → 返回对应 config
+
+  3. 模型构造处: 优先检测 variant
+     if _variant_cfg → 按变体配置构建 → model.load_state_dict() 直接匹配
+     elif 标准数据集 → 标准构建
+
+  4. ONNX 导出路径: --model_path 存在时
+     ONNX 保存到权重文件所在目录, 而非 args 生成的 model_save_path
+     (蒸馏模型路径完全不同)
+
+状态: ✅ 已修复
+
+
+(IQ) zhangwenxiao@A100:~/IQ$ python deploy/benchmark.py \
+    --weight save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_pruned_s_0.90/weight.pt \
+    --onnx save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_pruned_s_0.90/model.onnx \
+    --data dataset/RML2016.10a_dict.pkl \
+    --dataset 2016.10a \
+    --accuracy
+============================================================
+  IQFormer Deployment Benchmark
+============================================================
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+  [自动适配] 检测到剪枝模型 (10 个层通道数已变)
+    fusion.Conv.0: 32 -> 16 channels
+    fusion.Conv.3: 32 -> 16 channels
+    patch_embedIQ.0: 8 -> 4 channels
+[PyTorch]  SKIP — Error(s) in loading state_dict for IQFormer:
+        Missing key(s) in state_dict: "network.0.0.layer_scale", "network.0.0.dwconv.weight", "network.0.0.dwconv.bias", "network.0.0.norm.weight", "network.0.0.norm.bias", "network.0.0.norm.running_mean", "network.0.0.norm.running_var", "network.0.0.pwconv1.weight", "network.0.0.pwconv1.bias", "network.0.0.pwconv2.weight", "network.0.0.pwconv2.bias", "network.0.1.local_representation.layer_scale", "network.0.1.local_representation.dwconv.weight", "network.0.1.local_representation.dwconv.bias", "network.0.1.local_representation.norm.weight", "network.0.1.local_representation.norm.bias", "network.0.1.local_representation.norm.running_mean", "network.0.1.local_representation.norm.running_var", "network.0.1.local_representation.pwconv1.weight", "network.0.1.local_representation.pwconv1.bias", "network.0.1.local_representation.pwconv2.weight", "network.0.1.local_representation.pwconv2.bias", "network.0.1.attn.w_g", "network.0.1.attn.to_query.weight", "network.0.1.attn.to_query.bias", "network.0.1.attn.to_key.weight", "network.0.1.attn.to_key.bias", "network.0.1.attn.Proj.weight", "network.0.1.attn.Proj.bias", "network.0.1.attn.final.weight", "network.0.1.attn.final.bias", "network.0.1.linear.norm1.weight", "network.0.1.linear.norm1.bias", "network.0.1.linear.norm1.running_mean", "network.0.1.linear.norm1.running_var", "network.0.1.linear.fc1.weight", "network.0.1.linear.fc1.bias", "network.0.1.linear.fc2.weight", "network.0.1.linear.fc2.bias", "network.1.0.layer_scale", "network.1.0.dwconv.weight", "network.1.0.dwconv.bias", "network.1.0.norm.weight", "network.1.0.norm.bias", "network.1.0.norm.running_mean", "network.1.0.norm.running_var", "network.1.0.pwconv1.weight", "network.1.0.pwconv1.bias", "network.1.0.pwconv2.weight", "network.1.0.pwconv2.bias", "network.1.1.layer_scale", "network.1.1.dwconv.weight", "network.1.1.dwconv.bias", "network.1.1.norm.weight", "network.1.1.norm.bias", "network.1.1.norm.running_mean", "network.1.1.norm.running_var", "network.1.1.pwconv1.weight", "network.1.1.pwconv1.bias", "network.1.1.pwconv2.weight", "network.1.1.pwconv2.bias", "network.1.2.local_representation.layer_scale", "network.1.2.local_representation.dwconv.weight", "network.1.2.local_representation.dwconv.bias", "network.1.2.local_representation.norm.weight", "network.1.2.local_representation.norm.bias", "network.1.2.local_representation.norm.running_mean", "network.1.2.local_representation.norm.running_var", "network.1.2.local_representation.pwconv1.weight", "network.1.2.local_representation.pwconv1.bias", "network.1.2.local_representation.pwconv2.weight", "network.1.2.local_representation.pwconv2.bias", "network.1.2.attn.w_g", "network.1.2.attn.to_query.weight", "network.1.2.attn.to_query.bias", "network.1.2.attn.to_key.weight", "network.1.2.attn.to_key.bias", "network.1.2.attn.Proj.weight", "network.1.2.attn.Proj.bias", "network.1.2.attn.final.weight", "network.1.2.attn.final.bias", "network.1.2.linear.norm1.weight", "network.1.2.linear.norm1.bias", "network.1.2.linear.norm1.running_mean", "network.1.2.linear.norm1.running_var", "network.1.2.linear.fc1.weight", "network.1.2.linear.fc1.bias", "network.1.2.linear.fc2.weight", "network.1.2.linear.fc2.bias", "network.2.0.layer_scale", "network.2.0.dwconv.weight", "network.2.0.dwconv.bias", "network.2.0.norm.weight", "network.2.0.norm.bias", "network.2.0.norm.running_mean", "network.2.0.norm.running_var", "network.2.0.pwconv1.weight", "network.2.0.pwconv1.bias", "network.2.0.pwconv2.weight", "network.2.0.pwconv2.bias", "network.2.1.local_representation.layer_scale", "network.2.1.local_representation.dwconv.weight", "network.2.1.local_representation.dwconv.bias", "network.2.1.local_representation.norm.weight", "network.2.1.local_representation.norm.bias", "network.2.1.local_representation.norm.running_mean", "network.2.1.local_representation.norm.running_var", "network.2.1.local_representation.pwconv1.weight", "network.2.1.local_representation.pwconv1.bias", "network.2.1.local_representation.pwconv2.weight", "network.2.1.local_representation.pwconv2.bias", "network.2.1.attn.w_g", "network.2.1.attn.to_query.weight", "network.2.1.attn.to_query.bias", "network.2.1.attn.to_key.weight", "network.2.1.attn.to_key.bias", "network.2.1.attn.Proj.weight", "network.2.1.attn.Proj.bias", "network.2.1.attn.final.weight", "network.2.1.attn.final.bias", "network.2.1.linear.norm1.weight", "network.2.1.linear.norm1.bias", "network.2.1.linear.norm1.running_mean", "network.2.1.linear.norm1.running_var", "network.2.1.linear.fc1.weight", "network.2.1.linear.fc1.bias", "network.2.1.linear.fc2.weight", "network.2.1.linear.fc2.bias". 
+        Unexpected key(s) in state_dict: "network.0.0.local_representation.layer_scale", "network.0.0.local_representation.dwconv.weight", "network.0.0.local_representation.dwconv.bias", "network.0.0.local_representation.norm.weight", "network.0.0.local_representation.norm.bias", "network.0.0.local_representation.norm.running_mean", "network.0.0.local_representation.norm.running_var", "network.0.0.local_representation.norm.num_batches_tracked", "network.0.0.local_representation.pwconv1.weight", "network.0.0.local_representation.pwconv1.bias", "network.0.0.local_representation.pwconv2.weight", "network.0.0.local_representation.pwconv2.bias", "network.0.0.attn.w_g", "network.0.0.attn.to_query.weight", "network.0.0.attn.to_query.bias", "network.0.0.attn.to_key.weight", "network.0.0.attn.to_key.bias", "network.0.0.attn.Proj.weight", "network.0.0.attn.Proj.bias", "network.0.0.attn.final.weight", "network.0.0.attn.final.bias", "network.0.0.linear.norm1.weight", "network.0.0.linear.norm1.bias", "network.0.0.linear.norm1.running_mean", "network.0.0.linear.norm1.running_var", "network.0.0.linear.norm1.num_batches_tracked", "network.0.0.linear.fc1.weight", "network.0.0.linear.fc1.bias", "network.0.0.linear.fc2.weight", "network.0.0.linear.fc2.bias", "network.1.0.local_representation.layer_scale", "network.1.0.local_representation.dwconv.weight", "network.1.0.local_representation.dwconv.bias", "network.1.0.local_representation.norm.weight", "network.1.0.local_representation.norm.bias", "network.1.0.local_representation.norm.running_mean", "network.1.0.local_representation.norm.running_var", "network.1.0.local_representation.norm.num_batches_tracked", "network.1.0.local_representation.pwconv1.weight", "network.1.0.local_representation.pwconv1.bias", "network.1.0.local_representation.pwconv2.weight", "network.1.0.local_representation.pwconv2.bias", "network.1.0.attn.w_g", "network.1.0.attn.to_query.weight", "network.1.0.attn.to_query.bias", "network.1.0.attn.to_key.weight", "network.1.0.attn.to_key.bias", "network.1.0.attn.Proj.weight", "network.1.0.attn.Proj.bias", "network.1.0.attn.final.weight", "network.1.0.attn.final.bias", "network.1.0.linear.norm1.weight", "network.1.0.linear.norm1.bias", "network.1.0.linear.norm1.running_mean", "network.1.0.linear.norm1.running_var", "network.1.0.linear.norm1.num_batches_tracked", "network.1.0.linear.fc1.weight", "network.1.0.linear.fc1.bias", "network.1.0.linear.fc2.weight", "network.1.0.linear.fc2.bias", "network.2.0.local_representation.layer_scale", "network.2.0.local_representation.dwconv.weight", "network.2.0.local_representation.dwconv.bias", "network.2.0.local_representation.norm.weight", "network.2.0.local_representation.norm.bias", "network.2.0.local_representation.norm.running_mean", "network.2.0.local_representation.norm.running_var", "network.2.0.local_representation.norm.num_batches_tracked", "network.2.0.local_representation.pwconv1.weight", "network.2.0.local_representation.pwconv1.bias", "network.2.0.local_representation.pwconv2.weight", "network.2.0.local_representation.pwconv2.bias", "network.2.0.attn.w_g", "network.2.0.attn.to_query.weight", "network.2.0.attn.to_query.bias", "network.2.0.attn.to_key.weight", "network.2.0.attn.to_key.bias", "network.2.0.attn.Proj.weight", "network.2.0.attn.Proj.bias", "network.2.0.attn.final.weight", "network.2.0.attn.final.bias", "network.2.0.linear.norm1.weight", "network.2.0.linear.norm1.bias", "network.2.0.linear.norm1.running_mean", "network.2.0.linear.norm1.running_var", "network.2.0.linear.norm1.num_batches_tracked", "network.2.0.linear.fc1.weight", "network.2.0.linear.fc1.bias", "network.2.0.linear.fc2.weight", "network.2.0.linear.fc2.bias". 
+        size mismatch for patch_embedIQ.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.0.weight: copying a param with shape torch.Size([4, 1, 32, 1]) from checkpoint, the shape in current model is torch.Size([8, 1, 32, 1]).
+        size mismatch for patch_embedSTFT.0.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for fusion.Conv.1.weight: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_mean: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_var: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for patch_LSTM.weight_ih_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1_reverse: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for norm.weight: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.bias: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_mean: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_var: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for head.weight: copying a param with shape torch.Size([11, 32]) from checkpoint, the shape in current model is torch.Size([11, 64]).
+
+[ONNX RT] provider=CPUExecutionProvider
+  Mean:   3.661 ms
+  Median: 2.486 ms
+  P99:    21.823 ms
+  FPS:    273
+
+============================================================
+  Accuracy Comparison: PyTorch vs ONNX Runtime
+============================================================
+  [自动适配] 检测到剪枝模型 (10 个层通道数已变)
+    fusion.Conv.0: 32 -> 16 channels
+    fusion.Conv.3: 32 -> 16 channels
+    patch_embedIQ.0: 8 -> 4 channels
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/deploy/benchmark.py", line 232, in <module>
+    benchmark_accuracy(args.onnx, args.weight, args.data, args.dataset)
+  File "/home/zhangwenxiao/IQ/deploy/benchmark.py", line 130, in benchmark_accuracy
+    model, _, _ = load_model_robust(dataset, weight_path, 'cpu')
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/utils/model_loader.py", line 122, in load_model_robust
+    model.load_state_dict(state_dict)
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 2638, in load_state_dict
+    raise RuntimeError(
+RuntimeError: Error(s) in loading state_dict for IQFormer:
+        Missing key(s) in state_dict: "network.0.0.layer_scale", "network.0.0.dwconv.weight", "network.0.0.dwconv.bias", "network.0.0.norm.weight", "network.0.0.norm.bias", "network.0.0.norm.running_mean", "network.0.0.norm.running_var", "network.0.0.pwconv1.weight", "network.0.0.pwconv1.bias", "network.0.0.pwconv2.weight", "network.0.0.pwconv2.bias", "network.0.1.local_representation.layer_scale", "network.0.1.local_representation.dwconv.weight", "network.0.1.local_representation.dwconv.bias", "network.0.1.local_representation.norm.weight", "network.0.1.local_representation.norm.bias", "network.0.1.local_representation.norm.running_mean", "network.0.1.local_representation.norm.running_var", "network.0.1.local_representation.pwconv1.weight", "network.0.1.local_representation.pwconv1.bias", "network.0.1.local_representation.pwconv2.weight", "network.0.1.local_representation.pwconv2.bias", "network.0.1.attn.w_g", "network.0.1.attn.to_query.weight", "network.0.1.attn.to_query.bias", "network.0.1.attn.to_key.weight", "network.0.1.attn.to_key.bias", "network.0.1.attn.Proj.weight", "network.0.1.attn.Proj.bias", "network.0.1.attn.final.weight", "network.0.1.attn.final.bias", "network.0.1.linear.norm1.weight", "network.0.1.linear.norm1.bias", "network.0.1.linear.norm1.running_mean", "network.0.1.linear.norm1.running_var", "network.0.1.linear.fc1.weight", "network.0.1.linear.fc1.bias", "network.0.1.linear.fc2.weight", "network.0.1.linear.fc2.bias", "network.1.0.layer_scale", "network.1.0.dwconv.weight", "network.1.0.dwconv.bias", "network.1.0.norm.weight", "network.1.0.norm.bias", "network.1.0.norm.running_mean", "network.1.0.norm.running_var", "network.1.0.pwconv1.weight", "network.1.0.pwconv1.bias", "network.1.0.pwconv2.weight", "network.1.0.pwconv2.bias", "network.1.1.layer_scale", "network.1.1.dwconv.weight", "network.1.1.dwconv.bias", "network.1.1.norm.weight", "network.1.1.norm.bias", "network.1.1.norm.running_mean", "network.1.1.norm.running_var", "network.1.1.pwconv1.weight", "network.1.1.pwconv1.bias", "network.1.1.pwconv2.weight", "network.1.1.pwconv2.bias", "network.1.2.local_representation.layer_scale", "network.1.2.local_representation.dwconv.weight", "network.1.2.local_representation.dwconv.bias", "network.1.2.local_representation.norm.weight", "network.1.2.local_representation.norm.bias", "network.1.2.local_representation.norm.running_mean", "network.1.2.local_representation.norm.running_var", "network.1.2.local_representation.pwconv1.weight", "network.1.2.local_representation.pwconv1.bias", "network.1.2.local_representation.pwconv2.weight", "network.1.2.local_representation.pwconv2.bias", "network.1.2.attn.w_g", "network.1.2.attn.to_query.weight", "network.1.2.attn.to_query.bias", "network.1.2.attn.to_key.weight", "network.1.2.attn.to_key.bias", "network.1.2.attn.Proj.weight", "network.1.2.attn.Proj.bias", "network.1.2.attn.final.weight", "network.1.2.attn.final.bias", "network.1.2.linear.norm1.weight", "network.1.2.linear.norm1.bias", "network.1.2.linear.norm1.running_mean", "network.1.2.linear.norm1.running_var", "network.1.2.linear.fc1.weight", "network.1.2.linear.fc1.bias", "network.1.2.linear.fc2.weight", "network.1.2.linear.fc2.bias", "network.2.0.layer_scale", "network.2.0.dwconv.weight", "network.2.0.dwconv.bias", "network.2.0.norm.weight", "network.2.0.norm.bias", "network.2.0.norm.running_mean", "network.2.0.norm.running_var", "network.2.0.pwconv1.weight", "network.2.0.pwconv1.bias", "network.2.0.pwconv2.weight", "network.2.0.pwconv2.bias", "network.2.1.local_representation.layer_scale", "network.2.1.local_representation.dwconv.weight", "network.2.1.local_representation.dwconv.bias", "network.2.1.local_representation.norm.weight", "network.2.1.local_representation.norm.bias", "network.2.1.local_representation.norm.running_mean", "network.2.1.local_representation.norm.running_var", "network.2.1.local_representation.pwconv1.weight", "network.2.1.local_representation.pwconv1.bias", "network.2.1.local_representation.pwconv2.weight", "network.2.1.local_representation.pwconv2.bias", "network.2.1.attn.w_g", "network.2.1.attn.to_query.weight", "network.2.1.attn.to_query.bias", "network.2.1.attn.to_key.weight", "network.2.1.attn.to_key.bias", "network.2.1.attn.Proj.weight", "network.2.1.attn.Proj.bias", "network.2.1.attn.final.weight", "network.2.1.attn.final.bias", "network.2.1.linear.norm1.weight", "network.2.1.linear.norm1.bias", "network.2.1.linear.norm1.running_mean", "network.2.1.linear.norm1.running_var", "network.2.1.linear.fc1.weight", "network.2.1.linear.fc1.bias", "network.2.1.linear.fc2.weight", "network.2.1.linear.fc2.bias". 
+        Unexpected key(s) in state_dict: "network.0.0.local_representation.layer_scale", "network.0.0.local_representation.dwconv.weight", "network.0.0.local_representation.dwconv.bias", "network.0.0.local_representation.norm.weight", "network.0.0.local_representation.norm.bias", "network.0.0.local_representation.norm.running_mean", "network.0.0.local_representation.norm.running_var", "network.0.0.local_representation.norm.num_batches_tracked", "network.0.0.local_representation.pwconv1.weight", "network.0.0.local_representation.pwconv1.bias", "network.0.0.local_representation.pwconv2.weight", "network.0.0.local_representation.pwconv2.bias", "network.0.0.attn.w_g", "network.0.0.attn.to_query.weight", "network.0.0.attn.to_query.bias", "network.0.0.attn.to_key.weight", "network.0.0.attn.to_key.bias", "network.0.0.attn.Proj.weight", "network.0.0.attn.Proj.bias", "network.0.0.attn.final.weight", "network.0.0.attn.final.bias", "network.0.0.linear.norm1.weight", "network.0.0.linear.norm1.bias", "network.0.0.linear.norm1.running_mean", "network.0.0.linear.norm1.running_var", "network.0.0.linear.norm1.num_batches_tracked", "network.0.0.linear.fc1.weight", "network.0.0.linear.fc1.bias", "network.0.0.linear.fc2.weight", "network.0.0.linear.fc2.bias", "network.1.0.local_representation.layer_scale", "network.1.0.local_representation.dwconv.weight", "network.1.0.local_representation.dwconv.bias", "network.1.0.local_representation.norm.weight", "network.1.0.local_representation.norm.bias", "network.1.0.local_representation.norm.running_mean", "network.1.0.local_representation.norm.running_var", "network.1.0.local_representation.norm.num_batches_tracked", "network.1.0.local_representation.pwconv1.weight", "network.1.0.local_representation.pwconv1.bias", "network.1.0.local_representation.pwconv2.weight", "network.1.0.local_representation.pwconv2.bias", "network.1.0.attn.w_g", "network.1.0.attn.to_query.weight", "network.1.0.attn.to_query.bias", "network.1.0.attn.to_key.weight", "network.1.0.attn.to_key.bias", "network.1.0.attn.Proj.weight", "network.1.0.attn.Proj.bias", "network.1.0.attn.final.weight", "network.1.0.attn.final.bias", "network.1.0.linear.norm1.weight", "network.1.0.linear.norm1.bias", "network.1.0.linear.norm1.running_mean", "network.1.0.linear.norm1.running_var", "network.1.0.linear.norm1.num_batches_tracked", "network.1.0.linear.fc1.weight", "network.1.0.linear.fc1.bias", "network.1.0.linear.fc2.weight", "network.1.0.linear.fc2.bias", "network.2.0.local_representation.layer_scale", "network.2.0.local_representation.dwconv.weight", "network.2.0.local_representation.dwconv.bias", "network.2.0.local_representation.norm.weight", "network.2.0.local_representation.norm.bias", "network.2.0.local_representation.norm.running_mean", "network.2.0.local_representation.norm.running_var", "network.2.0.local_representation.norm.num_batches_tracked", "network.2.0.local_representation.pwconv1.weight", "network.2.0.local_representation.pwconv1.bias", "network.2.0.local_representation.pwconv2.weight", "network.2.0.local_representation.pwconv2.bias", "network.2.0.attn.w_g", "network.2.0.attn.to_query.weight", "network.2.0.attn.to_query.bias", "network.2.0.attn.to_key.weight", "network.2.0.attn.to_key.bias", "network.2.0.attn.Proj.weight", "network.2.0.attn.Proj.bias", "network.2.0.attn.final.weight", "network.2.0.attn.final.bias", "network.2.0.linear.norm1.weight", "network.2.0.linear.norm1.bias", "network.2.0.linear.norm1.running_mean", "network.2.0.linear.norm1.running_var", "network.2.0.linear.norm1.num_batches_tracked", "network.2.0.linear.fc1.weight", "network.2.0.linear.fc1.bias", "network.2.0.linear.fc2.weight", "network.2.0.linear.fc2.bias". 
+        size mismatch for patch_embedIQ.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedIQ.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.0.weight: copying a param with shape torch.Size([4, 1, 32, 1]) from checkpoint, the shape in current model is torch.Size([8, 1, 32, 1]).
+        size mismatch for patch_embedSTFT.0.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.weight: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.bias: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_mean: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for patch_embedSTFT.1.running_var: copying a param with shape torch.Size([4]) from checkpoint, the shape in current model is torch.Size([8]).
+        size mismatch for fusion.Conv.1.weight: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.bias: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_mean: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for fusion.Conv.1.running_var: copying a param with shape torch.Size([16]) from checkpoint, the shape in current model is torch.Size([32]).
+        size mismatch for patch_LSTM.weight_ih_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1_reverse: copying a param with shape torch.Size([64, 32]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1_reverse: copying a param with shape torch.Size([64, 16]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1_reverse: copying a param with shape torch.Size([64]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for norm.weight: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.bias: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_mean: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_var: copying a param with shape torch.Size([32]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for head.weight: copying a param with shape torch.Size([11, 32]) from checkpoint, the shape in current model is torch.Size([11, 64]).
+
+
+
+════════════════════════════════════════════════════════════════════
+报错 #5: RuntimeError — deploy/benchmark.py 和 deploy/verify_onnx.py 加载蒸馏 tiny 模型 state_dict 不匹配
+════════════════════════════════════════════════════════════════════
+
+日期: 2026-06-26
+环境: GPU服务器 (A100, IQ conda)
+操作: python deploy/benchmark.py --weight ...IQFormer_tiny_KD_pruned_s_0.90/weight.pt --onnx ... --accuracy
+
+报错:
+  [PyTorch]  SKIP — Error(s) in loading state_dict for IQFormer:
+    Missing key(s): network.0.0.layer_scale, network.0.0.dwconv.weight, ...
+    Unexpected key(s): network.0.0.local_representation.layer_scale, ...
+    size mismatch for patch_embedIQ ... (4 vs 8)
+    size mismatch for patch_LSTM ... (64 vs 128)
+    size mismatch for head.weight: [11,32] vs [11,64]
+  (benchmark_accuracy 中同样报错)
+
+════════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════════
+
+1. deploy/benchmark.py 两处调用 load_model_robust():
+   - benchmark_pytorch() (L29): 用于 PyTorch 延迟 Benchmark
+   - benchmark_accuracy() (L130): 用于 PyTorch vs ONNX 精度对比
+
+2. deploy/verify_onnx.py 一处调用 load_model_robust() (L45):
+   - verify_onnx_model(): 用于 ONNX 推理验证
+
+3. load_model_robust() 总是构造标准 IQFormer (64dim, layers=[2,3,2]),
+   仅能适配 Conv1d 通道数变化 (剪枝场景), 无法处理蒸馏 tiny 模型的:
+   - 结构性差异: network[0]=[ConvEncoder,IQFormer_Encoder] vs [IQFormer_Encoder]
+   - 全局维度差异: 所有 stem/fusion/LSTM/norm/head 维度都是 32→64
+
+4. 与报错 #3 (compare_models.py) 和报错 #4 (main.py) 根因完全相同,
+   compare_models.py 已通过新增 _load_model_smart() 修复,
+   main.py 已通过新增 _IQFORMER_VARIANT_CONFIGS + _detect_model_variant() 修复,
+   但 deploy/benchmark.py 和 deploy/verify_onnx.py 缺少同样机制.
+
+════════════════════════════════════════════════════════════════════
+解决方案
+════════════════════════════════════════════════════════════════════
+
+1. 将 _load_model_smart() 逻辑提升到 utils/model_loader.py 作为共享函数:
+   - 新增 IQFORMER_STUDENT_CONFIGS (tiny/small/medium 三档配置)
+   - 新增 _detect_model_variant(weight_path): 从路径正则检测变体类型
+   - 新增 _build_iqformer_variant(config, num_classes): 按配置构造 IQFormer
+   - 新增 load_model_smart(dataset_name, weight_path, device): 统一入口
+     · 路径含 "IQFormer_tiny/small/medium" → 变体配置构建 + 直接 load_state_dict
+     · 路径不含变体标识 → 委托 load_model_robust (原有剪枝适配逻辑)
+
+2. deploy/benchmark.py: 两处 load_model_robust → load_model_smart
+   - benchmark_pytorch() L29
+   - benchmark_accuracy() L130
+
+3. deploy/verify_onnx.py: 一处 load_model_robust → load_model_smart
+   - verify_onnx_model() L45
+
+修改文件:
+  utils/model_loader.py   (+70行: load_model_smart + 辅助函数)
+  deploy/benchmark.py     (2处 import + 调用替换)
+  deploy/verify_onnx.py   (1处 import + 调用替换)
+
+状态: ✅ 已修复

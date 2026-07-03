@@ -1,0 +1,19 @@
+[2026-06-30] ONNX 导出 state_dict 尺寸不匹配
+
+【现象】
+  python main.py --model_path .../weight_pruned_s_0.30.pt --skip_train --export_onnx --static_batch
+  RuntimeError: size mismatch for network.0.0.pwconv1.weight:
+    copying [180, 64, 1] from checkpoint, shape in current model is [256, 64, 1]
+
+【根因】main.py:302 直接 load_state_dict(), 标准 IQFormer hidden_dim=256 但剪枝后=180
+
+【修复】main.py L248-303: --model_path 改用 load_model_smart()
+  状态: ✅ 已修复 (2026-06-30)
+
+【使用】
+  python main.py --model_path <path>.pt --skip_train --export_onnx --static_batch
+
+---
+相关: doc/Jetson_TRT精度异常问题记录.md (ONNX 导出正确但 TRT 推理精度异常)
+---
+

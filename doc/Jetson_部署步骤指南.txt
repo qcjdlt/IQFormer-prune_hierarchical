@@ -1,0 +1,680 @@
+╔══════════════════════════════════════════════════════════════════════════════╗
+║              IQFormer Jetson AGX Orin 推理部署 — 操作步骤指南                  ║
+║                                                                            ║
+║  前提: 板端环境已按「Jetson_推理部署_环境配置.md」完成安装                     ║
+║  目标: ONNX模型 → TensorRT Engine → 推理验证 → 性能测试                     ║
+║  日期: 2026-06-02                                                           ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+
+═══════════════════════════════════════════════════════════════════════════════
+前置说明: TensorRT 10.x API 差异
+═══════════════════════════════════════════════════════════════════════════════
+
+  Jetson 上的 TensorRT 版本是 10.3，与项目中 deploy/ 脚本编写时参考的
+  TensorRT 8.x/9.x 有破坏性 API 变更。具体影响:
+
+  ┌────────────────────────────────┬──────────────────────────────────────────┐
+  │ TRT 8.x/9.x (旧)              │ TRT 10.x (Jetson 实际版本)               │
+  ├────────────────────────────────┼──────────────────────────────────────────┤
+  │ execute_async_v2(bindings=[],  │ execute_async_v3(stream)                 │
+  │   stream_handle=...)          │ + context.set_tensor_address(name, ptr)   │
+  ├────────────────────────────────┼──────────────────────────────────────────┤
+  │ 通过 bindings 列表传 GPU 指针  │ 通过 tensor 名称设置地址，无 bindings    │
+  ├────────────────────────────────┼──────────────────────────────────────────┤
+  │ config.max_workspace_size      │ config.set_memory_pool_limit(            │
+  │                                │   WORKSPACE, size)                       │
+  └────────────────────────────────┴──────────────────────────────────────────┘
+
+  结论:
+  - deploy/build_trt.py    → TRT 10.x Python API 已适配（含 --noTF32）
+  - deploy/trt_inference.py → ✅ 已升级到 TRT 10.x（execute_async_v3 + set_tensor_address）
+  - deploy/benchmark.py    → ✅ 依赖 trt_inference.py 已修复
+
+  本指南推荐: 用 trtexec 命令行构建 Engine（绕过 Python API 问题），
+  推理部分使用本指南提供的 TRT 10.x 兼容推理脚本。
+
+
+═══════════════════════════════════════════════════════════════════════════════
+命名规范: 模型文件统一命名规则 (全项目通用)
+═══════════════════════════════════════════════════════════════════════════════
+
+  为解决多模型/多精度/多batch场景下的文件识别问题，统一采用以下命名规范:
+
+  ┌────────────────────┬──────────────────────────────────────────────────────┐
+  │ 文件类型           │ 命名规则                                              │
+  ├────────────────────┼──────────────────────────────────────────────────────┤
+  │ 原始权重           │ weight.pt                                            │
+  │ 剪枝权重           │ weight_pruned_{s|u}_{ratio}.pt                       │
+  │                    │   s = 结构化剪枝, u = 非结构化剪枝                     │
+  │                    │   例: weight_pruned_s_0.30.pt                         │
+  ├────────────────────┼──────────────────────────────────────────────────────┤
+  │ 层级剪枝权重       │ weight_hierarchical[_d{ratio}][_e{ratio}][_a{ratio}][_ft].pt │
+  │                    │   例: weight_hierarchical_d0.2_e0.3_ft.pt             │
+  ├────────────────────┼──────────────────────────────────────────────────────┤
+  │ ONNX (原始)        │ model.onnx                                           │
+  │ ONNX (剪枝)        │ model_pruned_{s|u}_{ratio}.onnx                      │
+  │                    │   从同名 .pt 文件名派生 (weight → model, .pt → .onnx) │
+  │                    │   例: model_pruned_s_0.30.onnx                        │
+  ├────────────────────┼──────────────────────────────────────────────────────┤
+  │ TRT Engine         │ {onnx_basename}_{precision}_{batchspec}.engine       │
+  │                    │   precision = fp32 | fp16 | int8                     │
+  │                    │   batchspec = dynamic | bs1 | bs4 | bs16 | bs64       │
+  │                    │   例: model_pruned_s_0.30_fp16_dynamic.engine         │
+  │                    │   例: model_pruned_s_0.30_fp16_bs1.engine             │
+  │                    │   例: model_pruned_u_0.30_int8_dynamic.engine         │
+  │                    │                                                      │
+  │                    │   单输入模型 (MCLDNN等):                               │
+  │                    │   例: model_pruned_u_0.30_fp16_dynamic.engine         │
+  ├────────────────────┼──────────────────────────────────────────────────────┤
+  │ ONNX 外部数据      │ 跟随 ONNX 文件名自动生成                               │
+  │                    │   例: model_pruned_s_0.30.onnx.data                   │
+  └────────────────────┴──────────────────────────────────────────────────────┘
+
+  引擎文件名自文档化: 一看就知道是从哪个ONNX构建、什么精度、支持什么batch。
+
+  目录结构示例 (IQFormer + MCLDNN):
+    save_models/model_2016.10a_60_256_0.001_IQFormer/
+      ├── weight.pt
+      ├── weight_pruned_s_0.30.pt
+      ├── model.onnx                               ← 原始ONNX
+      ├── model_pruned_s_0.30.onnx                 ← 剪枝ONNX
+      ├── model_pruned_s_0.30_fp16_dynamic.engine  ← FP16 动态batch
+      ├── model_pruned_s_0.30_fp16_bs1.engine      ← FP16 静态batch=1
+      └── model_pruned_s_0.30_fp16_bs16.engine     ← FP16 静态batch=16
+
+  本文档所有示例使用 IQFormer 结构化剪枝30% → FP16 的路径作为参考。
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第一步: 传输项目文件到 Jetson
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 只传推理必需的 3 个文件到 Jetson 板端。
+
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  课题目标: Jetson 端 TensorRT 推理                                  │
+  │                                                                     │
+  │  必须传输 (3个文件):                                                 │
+  │    1. model_pruned_s_0.30.onnx       ~386 KB  TRT Engine 的输入    │
+  │    2. model_pruned_s_0.30.onnx.data  ~1 MB    ONNX 外部权重         │
+  │    3. RML2016.10a_dict.pkl           ~200 MB  测试数据，精度验证用  │
+  │                                                                     │
+  │  完全不需要:                                                        │
+  │    model/ utils/ main.py compare_models.py deploy/*.py             │
+  │    logs/ doc/ 所有 .pt .csv .xlsx .pdf 文件 .idea/ __pycache__/    │
+  │                                                                     │
+  │  原因: TRT Engine 是自包含的，不需要 PyTorch 模型定义代码、          │
+  │        训练脚本、可视化工具。trtexec 替代 build_trt.py，              │
+  │        本指南内嵌的推理脚本替代 deploy/*.py。                         │
+  └─────────────────────────────────────────────────────────────────────┘
+
+  ──────────────────────────────────────────────────────────────────────────
+  方案 A: scp 分步传输 (推荐，清晰可控)
+  ──────────────────────────────────────────────────────────────────────────
+
+    以下命令全部在 PC 端执行 (替换 <jetson用户名> 和 <orin-ip>):
+    
+    # 0. 前提 — 确认能 SSH 到 Jetson
+    ssh <jetson用户名>@<orin-ip>
+    
+    # 1. 在 Jetson 上创建目标目录
+    ssh <jetson用户名>@<orin-ip> "mkdir -p ~/IQFormer-main/save_models/model_2016.10a_60_256_0.001_IQFormer ~/IQFormer-main/dataset"
+    
+    # 2. 传输 ONNX 模型 (两个文件必须放在同一目录)
+    cd ~/Desktop/IQFormer-main
+    scp save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx \
+        zwx@192.168.137.2:~/IQFormer-main/save_models/model_2016.10a_60_256_0.001_IQFormer/
+    
+    scp save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx.data \
+        zwx@192.168.137.2:~/IQFormer-main/save_models/model_2016.10a_60_256_0.001_IQFormer/
+    
+    # 3. 传输测试数据集 (约200MB，需要几分钟)
+    scp dataset/RML2016.10a_dict.pkl zwx@192.168.137.2:~/IQFormer-main/dataset/
+    
+    传输完成。
+
+  ──────────────────────────────────────────────────────────────────────────
+  方案 B: rsync 增量传输 (适合后续反复修改同步)
+  ──────────────────────────────────────────────────────────────────────────
+
+    rsync -avz --progress \
+        --include='save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx' \
+        --include='save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx.data' \
+        --include='dataset/RML2016.10a_dict.pkl' \
+        --include='*/' \
+        --exclude='*' \
+        ~/Desktop/IQFormer-main/ \
+        <jetson用户名>@<orin-ip>:~/IQFormer-main/
+    
+    rsync 命令说明 (详见 doc/Jetson_推理部署_环境配置.md 末尾的 rsync 详解):
+      -avz           归档模式 + 显示详情 + 压缩
+      --progress     显示进度条
+      --include      只包含指定文件 (逐级放行目录)
+      --exclude='*'  排除所有其他文件
+
+  ──────────────────────────────────────────────────────────────────────────
+  传输后验证:
+  ──────────────────────────────────────────────────────────────────────────
+
+    在 Jetson 端执行:
+    
+      ls -lh ~/IQFormer-main/save_models/model_2016.10a_60_256_0.001_IQFormer/
+      # 预期: model_pruned_s_0.30.onnx (386K) + model_pruned_s_0.30.onnx.data (~1M)
+    
+      ls -lh ~/IQFormer-main/dataset/
+      # 预期: RML2016.10a_dict.pkl (~200M)
+
+  ⚠ model_pruned_s_0.30.onnx 和 model_pruned_s_0.30.onnx.data 必须在同一目录! trtexec 构建时会同时读取。
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第二步: ONNX 模型验证 (构建前检查)
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 确认 ONNX 模型结构合法，且 ONNX Runtime 推理与 PyTorch 一致。
+
+  ⚠ 此步骤可选但强烈建议。如果跳过，构建 TRT 时报错排查起来麻烦得多。
+
+  ──────────────────────────────────────────────────────────────────────────
+  2.1  安装 onnx / onnxruntime (验证用，5分钟)
+  ──────────────────────────────────────────────────────────────────────────
+
+    pip3 install onnx onnxruntime --break-system-packages
+
+  ──────────────────────────────────────────────────────────────────────────
+  2.2  检查 ONNX 模型结构
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    python3 -c "
+    import onnx
+    m = onnx.load('save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx')
+    onnx.checker.check_model(m)
+    print('ONNX模型结构: 合法')
+    for inp in m.graph.input:
+        shape = [d.dim_value for d in inp.type.tensor_type.shape.dim]
+        print(f'  输入: {inp.name:15s} shape={shape}')
+    for out in m.graph.output:
+        shape = [d.dim_value for d in out.type.tensor_type.shape.dim]
+        print(f'  输出: {out.name:15s} shape={shape}')
+    for init in m.graph.initializer:
+        if 'pwconv1' in init.name and 'weight' in init.name:
+            dims = list(init.dims)
+            print(f'  {init.name}: dims={dims}', end='')
+            if dims[0] == 180:
+                print(' → 剪枝后模型 (180ch) ✓')
+            elif dims[0] == 256:
+                print(' → 原始模型 (256ch)')
+    "
+    
+    预期输出:
+      ONNX模型结构: 合法
+      输入: input_iq       shape=[-1, 2, 128]
+      输入: input_stft     shape=[-1, 1, 32, 128]
+      输出: output_class   shape=[-1, 11]
+      xxx.pwconv1.weight: dims=[180, 64, 1] → 剪枝后模型 (180ch) ✓
+
+  ──────────────────────────────────────────────────────────────────────────
+  2.3  快速推理验证 (用随机数据跑一次 ONNX Runtime)
+  ──────────────────────────────────────────────────────────────────────────
+
+    python3 -c "
+    import numpy as np
+    import onnxruntime as ort
+    
+    onnx_path = 'save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx'
+    session = ort.InferenceSession(onnx_path, providers=['CPUExecutionProvider'])
+    
+    # 随机输入测试
+    iq = np.random.randn(1, 2, 128).astype(np.float32)
+    stft_input = np.random.randn(1, 1, 32, 128).astype(np.float32)
+    
+    inputs = {'input_iq': iq, 'input_stft': stft_input}
+    output = session.run(None, inputs)[0]
+    
+    print(f'输入IQ:   {iq.shape}')
+    print(f'输入STFT: {stft_input.shape}')
+    print(f'输出logits: {output.shape}')
+    print(f'预测类别: {np.argmax(output[0])} (共{output.shape[1]}类)')
+    print('ONNX Runtime 推理正常 ✓')
+    "
+    
+    预期: 无报错，输出 shape 为 (1, 11)，预测类别在 0-10 之间。
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第三步: 构建 TensorRT Engine
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 将 ONNX 模型转换为 TensorRT Engine，采用 FP16 精度。
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.1  确认 trtexec 可用
+  ──────────────────────────────────────────────────────────────────────────
+
+    # 检查 trtexec
+    which trtexec
+    # 如果无输出，安装:
+    sudo apt install -y trtexec
+    
+    # 确认版本
+    trtexec --version | head -3
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.2  用 trtexec 构建 FP16 Engine (推荐，最简单)
+  ──────────────────────────────────────────────────────────────────────────
+
+    ╔══════════════════════════════════════════════════════════════════════╗
+    ║  ⚠ 关键警告: 必须带 --minShapes/--optShapes/--maxShapes!          ║
+    ║                                                                    ║
+    ║  虽然 ONNX 导出时已设置 dynamic_axes (batch维度=动态),             ║
+    ║  但 trtexec 构建时如果不显式指定 shape profile,                    ║
+    ║  会回退到 ONNX 中 dummy_input 的固定 batch=1 → 产出静态 Engine.   ║
+    ║                                                                    ║
+    ║  ❌ 错误: trtexec --onnx=... --saveEngine=... --fp16  (无shape)   ║
+    ║  ✅ 正确: trtexec --onnx=... --saveEngine=... --fp16 \            ║
+    ║            --minShapes=... --optShapes=... --maxShapes=...         ║
+    ║                                                                    ║
+    ║  静态 batch=1 engine 无法做 batch=16/64 吞吐测试, 会直接报错.      ║
+    ╚══════════════════════════════════════════════════════════════════════╝
+    
+    cd ~/IQFormer-main
+    
+    trtexec \
+        --onnx=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx \
+        --saveEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine \
+        --fp16 \
+        --minShapes=input_iq:1x2x128,input_stft:1x1x32x128 \
+        --optShapes=input_iq:16x2x128,input_stft:16x1x32x128 \
+        --maxShapes=input_iq:64x2x128,input_stft:64x1x32x128 \
+        --memPoolSize=workspace:2048 \
+        --verbose
+    
+    参数说明:
+      --fp16         FP16精度 (Ampere GPU 原生支持)
+      --minShapes    最小 batch=1 的输入shape (必须)
+      --optShapes    优化目标 batch=16 (必须, TRT 对此尺寸做最优编译)
+      --maxShapes    最大 batch=64 (必须, 推理时 batch 不可超过此值)
+      --memPoolSize  工作空间限制 (TRT 10.x 语法, 替代旧版 --workspace)
+    
+    ⚠ TRT 10.x 变更:
+      - --explicitBatch 已移除 (TRT 10.x 始终使用显式batch)
+      - --workspace=N 已改为 --memPoolSize=workspace:N
+    
+    构建时间: 约 30-90 秒
+    预期输出: "&&&& PASSED TensorRT.trtexec" 字样
+    
+    ╔══════════════════════════════════════════════════════════════════╗
+    ║  ⚠ 已知限制: IQFormer ONNX 可能与动态batch不兼容                     ║
+    ║                                                                  ║
+    ║  如果动态batch构建报 "reshape would change volume",                 ║
+    ║  说明ONNX图中有trace时硬编码的batch维(Torch trace的已知问题).         ║
+    ║                                                                  ║
+    ║  替代方案: 按batch分别构建静态engine (min=opt=max=同一值).            ║
+    ║  ⚠ 必须使用完整路径, 不能用简写!                               ║
+    ║                                                               ║
+    ║  # batch=1 engine (单行, 避免续行符问题)                       ║
+    ║  trtexec --onnx=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model.onnx --saveEngine=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_int8_bs1.engine --int8
+    ║                                                               ║
+    ║  # batch=16 engine (单行, min=opt=max=16)                     ║
+    ║  trtexec --onnx=save_models/.../model_pruned_s_0.30.onnx --saveEngine=save_models/.../model_pruned_s_0.30_fp16_bs16.engine --fp16 --minShapes=input_iq:16x2x128,input_stft:16x1x32x128 --optShapes=input_iq:16x2x128,input_stft:16x1x32x128 --maxShapes=input_iq:16x2x128,input_stft:16x1x32x128
+    ║                                                               ║
+    ║  如需真正的动态batch, 尝试onnx-simplifier清理:                 ║
+    ║    pip install onnx-simplifier                                ║
+    ║    python -m onnxsim model.onnx model_sim.onnx                ║
+    ║    trtexec --onnx=model_sim.onnx ...                          ║
+    ╚══════════════════════════════════════════════════════════════════╝
+    
+    验证是否动态batch:
+      trtexec --loadEngine=... --shapes=input_iq:16x2x128,input_stft:16x1x32x128
+      # 静态engine会报错 "dimension mismatch"; 动态engine正常运行
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.3  检查构建日志中的关键信息
+  ──────────────────────────────────────────────────────────────────────────
+
+  关注以下关键词:
+    "WARNING"   →  可能有算子 fallback 到 CPU，需要关注
+    "ERROR"     →  构建失败，检查 ONNX opset 兼容性
+    "LSTM"      →  IQFormer 中的 BiLSTM，确认 TRT 正确识别
+
+  如果出现 ERROR:
+    a) 确认 model_pruned_s_0.30.onnx.data 与 model_pruned_s_0.30.onnx 在同一目录
+    b) 尝试先构建 FP32 (去掉 --fp16) 排除精度问题
+    c) 查看不支持的具体算子，记录报错信息
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.4  确认 Engine 文件
+  ──────────────────────────────────────────────────────────────────────────
+
+    ls -lh save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine
+    # 预期: ~2 MB 的 .engine 文件
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.5  备选: 用 Python 脚本构建 (如果 trtexec 不可用)
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    python3 deploy/build_trt.py \
+        --onnx save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx \
+        --output save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine \
+        --precision fp16 \
+        --max_batch_size 64
+    
+    ⚠ 此脚本可能因 TRT 10.x API 差异报错。报错时优先排查 trtexec 方案。
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.6  单输入模型 TRT 构建 (MCLDNN / PETCGDNN / MCFormer / FEA_T / AMCNET)
+  ──────────────────────────────────────────────────────────────────────────
+
+    单输入模型 (IQ (B,2,128)) 的 ONNX 命名: model_pruned_u_0.30.onnx (u=非结构化剪枝)
+    Engine 命名规则与 IQFormer 一致: {onnx_basename}_{precision}_{batchspec}.engine
+    
+    # MCLDNN 示例 (FP16 动态batch)
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_MCLDNN/model_pruned_u_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_MCLDNN/model_pruned_u_0.30_fp16_dynamic.engine --fp16 --minShapes=input:1x2x128 --optShapes=input:16x2x128 --maxShapes=input:64x2x128
+    
+    # PETCGDNN
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_PETCGDNN/model_pruned_u_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_PETCGDNN/model_pruned_u_0.30_fp16_dynamic.engine --fp16 --minShapes=input:1x2x128 --optShapes=input:16x2x128 --maxShapes=input:64x2x128
+    
+    # MCFormer
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_MCFormer/model_pruned_u_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_MCFormer/model_pruned_u_0.30_fp16_dynamic.engine --fp16 --minShapes=input:1x2x128 --optShapes=input:16x2x128 --maxShapes=input:64x2x128
+    
+    # FEA_T (注意: 训练目录不同)
+    trtexec --onnx=save_models/model_2016.10a_100_256_0.0005_FEA_T/model_pruned_u_0.30.onnx --saveEngine=save_models/model_2016.10a_100_256_0.0005_FEA_T/model_pruned_u_0.30_fp16_dynamic.engine --fp16 --minShapes=input:1x2x128 --optShapes=input:16x2x128 --maxShapes=input:64x2x128
+    
+    # AMCNET (IQ输入，非STFT)
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_AMCNET/model_pruned_u_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_AMCNET/model_pruned_u_0.30_fp16_dynamic.engine --fp16 --minShapes=input:1x2x128 --optShapes=input:16x2x128 --maxShapes=input:64x2x128
+    
+    ⚠ 单输入模型只有一个 ONNX 输入 (input)，非 IQFormer 的 input_iq + input_stft 双输入。
+    ⚠ 所有命令均为单行格式 (Jetson 终端 \ 续行符不稳定)。
+
+  ──────────────────────────────────────────────────────────────────────────
+  3.7  静态batch Engine (应对动态batch不兼容)
+  ──────────────────────────────────────────────────────────────────────────
+
+    如果动态batch构建失败 (如 IQFormer 的 reshape volume 错误):
+    
+    # batch=1 静态 Engine
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_bs1.engine --fp16
+    
+    # batch=16 静态 Engine
+    trtexec --onnx=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30.onnx --saveEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_bs16.engine --fp16 --minShapes=input_iq:16x2x128,input_stft:16x1x32x128 --optShapes=input_iq:16x2x128,input_stft:16x1x32x128 --maxShapes=input_iq:16x2x128,input_stft:16x1x32x128
+    
+    # 验证: 静态engine在batch不匹配时会报 "dimension mismatch"
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第四步: 推理验证
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 加载 TRT Engine 跑一次推理，确认输出正确。
+
+  ⚠ 项目中 deploy/trt_inference.py 已升级到 TRT 10.x (execute_async_v3 + set_tensor_address)，
+    可以直接在 Jetson 上使用。下面的推理脚本也可作为备选参考。
+
+  ──────────────────────────────────────────────────────────────────────────
+  4.1  创建 TRT 10.x 兼容的推理验证脚本
+  ──────────────────────────────────────────────────────────────────────────
+
+  在 Jetson 上执行 (复制整段到终端):
+
+  ──────────────────────────────────────────────────────────────────────────
+  4.1  推理验证 (使用 deploy/jetson_infer.py)
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    # IQFormer (双输入): 自动检测 I/O
+    python3 deploy/jetson_infer.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1_static.engine
+    
+    # 其他模型: 同类调用
+    python3 deploy/jetson_infer.py --engine save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_bs1.engine
+    
+    # 层级剪枝蒸馏模型
+    python3 deploy/jetson_infer.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1.engine
+    
+    # 10 类数据集
+    python3 deploy/jetson_infer.py --engine model.engine --dataset 2016.10b
+
+  ──────────────────────────────────────────────────────────────────────────
+  4.2  预期输出
+  ──────────────────────────────────────────────────────────────────────────
+
+    =======================================================
+      IQFormer TensorRT 推理验证
+    =======================================================
+    
+    [1/3] 加载 TRT Engine...
+      输入: [('input_iq', (-1, 2, 128)), ('input_stft', (-1, 1, 32, 128))]
+      输出: [('output_class', (-1, 11))]
+    
+    [2/3] 随机数据推理测试...
+      预测: class_id=X, name=XXXX
+      logits范围: [-X.XXX, +X.XXX]
+    
+    [3/3] 真实 STFT 预处理测试...
+      预测: class_id=X, name=XXXX
+      logits范围: [-X.XXX, +X.XXX]
+    
+      推理验证通过! TRT Engine 工作正常。
+
+  ──────────────────────────────────────────────────────────────────────────
+  4.3  故障排查
+  ──────────────────────────────────────────────────────────────────────────
+
+  如果报 "No module named 'pycuda'":
+    pip3 install pycuda --break-system-packages
+
+  如果报 "scipy.signal.stft" 相关的错误:
+    pip3 install scipy --break-system-packages
+
+  如果 TRT API 报错:
+    确认 TensorRT 版本: python3 -c "import tensorrt; print(tensorrt.__version__)"
+    如果是 10.x，本脚本已适配。如果低于 10.x，需使用旧版 API。
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第五步: 精度验证 (用真实数据集样本测试)
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 在真实 IQ 数据上验证 TRT 推理精度。
+
+  ──────────────────────────────────────────────────────────────────────────
+  5.1  创建精度测试脚本
+  ──────────────────────────────────────────────────────────────────────────
+
+  ──────────────────────────────────────────────────────────────────────────
+  5.1  精度验证 (使用 deploy/jetson_accuracy.py)
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    # IQFormer (双输入): 自动使用金标准 STFT
+    python3 deploy/jetson_accuracy.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1_static.engine --data dataset/RML2016.10a_dict.pkl
+    
+    # 层级剪枝蒸馏模型
+    python3 deploy/jetson_accuracy.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1.engine --data dataset/RML2016.10a_dict.pkl
+    
+    # 限制样本数 (快速测试)
+    python3 deploy/jetson_accuracy.py --engine model_fp16_bs1.engine --data dataset/RML2016.10a_dict.pkl --max-samples 500 --per-bin 3
+    
+    # 10 类数据集
+    python3 deploy/jetson_accuracy.py --engine model.engine --data dataset/RML2016.10b.dat --dataset 2016.10b
+
+  ──────────────────────────────────────────────────────────────────────────
+  5.2  预期结果
+  ──────────────────────────────────────────────────────────────────────────
+
+    与之前 PC 端对比数据 (剪枝模型 Avg=60.55%) 对比:
+    - FP16 TRT 精度应接近或略低于 FP32 PyTorch (FP16 固有精度损失 < 1%)
+    - 低 SNR (-20~-10dB) 精度较低 (~10-30%) 是正常的
+    - 高 SNR (≥0dB) 应达到 86-91%
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第六步: 性能 Benchmark
+═══════════════════════════════════════════════════════════════════════════════
+
+  目标: 测量 TRT Engine 的推理延迟和吞吐量。
+
+  ──────────────────────────────────────────────────────────────────────────
+  6.1  用 trtexec 做延迟 Benchmark (推荐)
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    # batch=1 延迟测试 (5000次推理)
+    trtexec --loadEngine=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_int8_bs1.engine --iterations=5000
+    
+    # 输出示例:
+    #   [I] Latency: min = 0.12 ms, max = 0.28 ms, mean = 0.15 ms
+    #   [I] Throughput: 6666 qps
+
+  ──────────────────────────────────────────────────────────────────────────
+  6.2  用 trtexec 做多 batch 吞吐测试
+  ──────────────────────────────────────────────────────────────────────────
+
+    # batch=16 吞吐测试
+    trtexec --loadEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine \
+        --shapes=input_iq:16x2x128,input_stft:16x1x32x128 \
+        --iterations=1000
+    
+    # batch=64 吞吐测试
+    trtexec --loadEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine \
+        --shapes=input_iq:64x2x128,input_stft:64x1x32x128 \
+        --iterations=1000
+
+  ──────────────────────────────────────────────────────────────────────────
+  6.3  推理时监控 GPU 资源
+  ──────────────────────────────────────────────────────────────────────────
+
+    # 终端1: 跑推理
+    trtexec --loadEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine --iterations=10000
+    
+    # 终端2: 监控
+    tegrastats --interval 500
+    # 或 (如果装了 jetson-stats)
+    jtop
+    
+    关注指标:
+      GPU 占用率    — 推理时 GPU 的使用百分比
+      功耗 (Power)   — 推理时总板端功耗 (mW)
+      温度 (Temp)    — GPU 温度 (°C), 持续负载应 < 80°C
+
+  ──────────────────────────────────────────────────────────────────────────
+  6.4  性能指标参考 (IQFormer 剪枝模型, batch=1)
+  ──────────────────────────────────────────────────────────────────────────
+
+    ┌────────────┬──────────┬───────────────────────┐
+    │ 指标       │ 目标     │ 备注                  │
+    ├────────────┼──────────┼───────────────────────┤
+    │ 中位延迟   │ < 1 ms   │ TRT FP16 典型值       │
+    │ P99 延迟   │ < 3 ms   │ 尾部延迟              │
+    │ 吞吐(FPS)  │ > 1000   │ batch=1, 单推理线程    │
+    │ GPU 占用   │ 适中     │                       │
+    │ 功耗       │ < 15W    │ AGX Orin 默认模式下    │
+    └────────────┴──────────┴───────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════════
+第七步: 用自采数据测试 (如果有)
+═══════════════════════════════════════════════════════════════════════════════
+
+  如果有自己收集的无线信号 IQ 数据，创建如下脚本测试:
+
+  ──────────────────────────────────────────────────────────────────────────
+  7.1  单样本推理脚本
+  ──────────────────────────────────────────────────────────────────────────
+
+  ──────────────────────────────────────────────────────────────────────────
+  7.1  单样本推理 (使用 deploy/jetson_infer.py API)
+  ──────────────────────────────────────────────────────────────────────────
+
+    cd ~/IQFormer-main
+    
+    python3 -c "
+    from deploy.jetson_infer import load_engine, get_io_info, infer
+    import numpy as np
+    from scipy.signal import stft
+    
+    ENGINE = 'save_models/.../model_fp16_bs1.engine'
+    iq = np.load('sample.npy').astype(np.float32)
+    
+    engine, ctx = load_engine(ENGINE)
+    inputs, outputs = get_io_info(engine)
+    
+    _, _, stp_i = stft(iq[0,:], 1.0, 'blackman', 31, 30, 128)
+    _, _, stp_q = stft(iq[1,:], 1.0, 'blackman', 31, 30, 128)
+    stft_mag = np.abs(stp_i[:32,:] + 1j*stp_q[:32,:])
+    stft_in = np.expand_dims(stft_mag, 0).astype(np.float32)
+    
+    logits = infer(ctx, inputs, outputs, {'input_iq': iq, 'input_stft': stft_in})
+    print(f'预测: {int(np.argmax(logits))}')
+    "
+
+
+═══════════════════════════════════════════════════════════════════════════════
+部署完成检查清单
+═══════════════════════════════════════════════════════════════════════════════
+
+  □ 第一步: 项目文件已传输到 Jetson (~/IQFormer-main/)
+  □ 第二步: ONNX 结构合法, ORT 推理正常
+  □ 第三步: trtexec 构建成功, model_pruned_s_0.30_fp16_dynamic.engine 生成
+  □ 第四步: jetson_infer.py 随机数据推理正常
+  □ 第五步: jetson_accuracy.py 在真实数据集上精度与 PC 端一致
+  □ 第六步: trtexec benchmark 延迟 < 2ms (batch=1)
+  □ 第七步: (如有自采数据) 单样本推理正常
+
+
+═══════════════════════════════════════════════════════════════════════════════
+快速命令索引
+═══════════════════════════════════════════════════════════════════════════════
+
+  # 传输文件 (PC端)
+  rsync -avz --exclude '__pycache__' --exclude '*.pyc' --exclude 'logs' \
+      ~/Desktop/IQFormer-main/ <user>@<ip>:~/IQFormer-main/
+
+  # 检查 ONNX (Jetson)
+  python3 -c "import onnx; m=onnx.load('save_models/.../model_pruned_s_0.30.onnx'); onnx.checker.check_model(m); print('OK')"
+
+  # 构建 FP16 Engine
+  trtexec --onnx=save_models/.../model_pruned_s_0.30.onnx --saveEngine=save_models/.../model_pruned_s_0.30_fp16_dynamic.engine --fp16 \
+      --minShapes=input_iq:1x2x128,input_stft:1x1x32x128 \
+      --optShapes=input_iq:16x2x128,input_stft:16x1x32x128 \
+      --maxShapes=input_iq:64x2x128,input_stft:64x1x32x128
+
+  # 推理验证
+  python3 deploy/jetson_infer.py --engine save_models/.../model_fp16_bs1.engine
+
+  # 精度测试
+  python3 deploy/jetson_accuracy.py --engine save_models/.../model_fp16_bs1.engine --data dataset/RML2016.10a_dict.pkl
+
+  # 延迟 Benchmark
+  trtexec --loadEngine=save_models/model_2016.10a_60_256_0.001_IQFormer/model_pruned_s_0.30_fp16_dynamic.engine --iterations=5000
+
+  # 监控 (另开终端)
+  tegrastats --interval 500
+
+
+═══════════════════════════════════════════════════════════════════════════════
+附录: STFT 预处理关键参数 (绝对不能改!)
+═══════════════════════════════════════════════════════════════════════════════
+
+  训练时使用 (dataset/dataset.py:78-80, v2金标准):
+    _, _, stp_i = stft(iq[0,:], 1.0, 'blackman', 31, 30, 128)   # I 通道 (real输入)
+    _, _, stp_q = stft(iq[1,:], 1.0, 'blackman', 31, 30, 128)   # Q 通道 (real输入)
+    stft_mag = np.abs(stp_i[:32,:] + 1j*stp_q[:32,:])  # 复数合成→幅度
+    stft_input = np.expand_dims(stft_mag, 0)  # (32, T) → (1, 32, T)
+
+  参数速查:
+    fs       = 1.0          # 采样频率 (归一化)
+    window   = 'blackman'   # 窗函数
+    nperseg  = 31           # 每段长度
+    noverlap = 30           # 重叠点数
+    nfft     = 128          # FFT 点数
+
+  ⚠ I/Q 必须分别 STFT (real输入→单边谱65bin), 不能用 stft(I+jQ) (复数输入→全谱128bin)!
+  任何参数不一致都会导致精度漂移! 这是部署中最常见的坑。

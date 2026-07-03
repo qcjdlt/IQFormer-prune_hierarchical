@@ -1,0 +1,32 @@
+# IQFormer 环境依赖 (基于 Python 3.11)
+# 注意: README声称的"Keras"为错误描述, 该项目100%使用PyTorch
+
+# ── 深度学习框架 ──
+torch>=2.0.0,<3.0.0
+torchvision>=0.15.0,<1.0.0
+
+# ── 模型组件 ──
+timm>=0.9.0
+einops>=0.7.0
+
+# ── 科学计算 ──
+numpy>=1.24.0
+scipy>=1.10.0
+
+# ── 数据处理 ──
+h5py>=3.8.0
+pandas>=1.5.0
+
+# ── 机器学习 ──
+scikit-learn>=1.2.0
+
+# ── 可视化 ──
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# ── 训练工具 ──
+tensorboardX>=2.6
+tqdm>=4.65.0
+
+# ── 音频处理 (非核心依赖, 仅绘图脚本使用) ──
+librosa>=0.10.0
