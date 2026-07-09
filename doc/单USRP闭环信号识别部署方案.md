@@ -882,7 +882,7 @@ if __name__ == '__main__':
 ### B.2 RX 流图：USRP 接收 + 文件存储 (`rx_flowgraph.grc`)
 
 1. **UHD: USRP Source**
-   - Mb0: Clock Source: `Internal`
+   - Mb0: Clock Source: `Intev rnal`
    - Mb0: IP Addr: `192.168.10.2` (**必须与 TX 相同**)
    - Center Freq (Hz): `915e6` (**必须与 TX 相同**)
    - Gain (dB): `30`

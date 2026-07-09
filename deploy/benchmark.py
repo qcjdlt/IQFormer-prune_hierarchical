@@ -166,11 +166,14 @@ def benchmark_accuracy(onnx_path, weight_path, data_path,
         bin_correct_pt = 0
         bin_correct_ort = 0
 
-        for i, sample in enumerate(samples[:5]):
+        # 随机采样 (避免顺序偏差, 录制初期可能有暂态)
+        indices = np.random.RandomState(42 + bin_count).choice(
+            len(samples), size=n_samples, replace=False)
+        for idx in indices:
             if total >= max_samples:
                 break
 
-            iq = sample.astype(np.float32)
+            iq = samples[idx].astype(np.float32)
             # STFT金标准: I/Q分别STFT后复数合成 → |STFT(I)+j*STFT(Q)|[:32,:]
             # (与 dataset/dataset.py:78-80 完全一致)
             _, _, stp_i = stft(iq[0, :], 1.0, 'blackman', 31, 30, 128)

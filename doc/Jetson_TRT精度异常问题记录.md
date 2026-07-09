@@ -220,8 +220,8 @@ print(f'opset=13 exported: {OUTPUT_ONNX}')
 ```bash
 # ★ 修改: --engine 和 --data 路径, --per-bin 控制每 bin 采样数
 python3 deploy/jetson_accuracy.py \
-    --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1.engine \
-    --data dataset/RML2016.10a_dict.pkl \
+    --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_recorded_fp32_bs1.engine \
+    --data IQdata.pkl \
     --dataset 2016.10a \
     --per-bin 5
 ```

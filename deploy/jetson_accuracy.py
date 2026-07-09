@@ -45,8 +45,8 @@ def main():
                         help='数据集标识 (default: 2016.10a)')
     parser.add_argument('--max-samples', type=int, default=0,
                         help='最大测试样本数 (0=全部; default: 0)')
-    parser.add_argument('--per-bin', type=int, default=2,
-                        help='每个 (调制类型, SNR) bin 采样数 (default: 2)')
+    parser.add_argument('--per-bin', type=int, default=100,
+                        help='每个 (调制类型, SNR) bin 采样数 (default: 100)')
     args = parser.parse_args()
 
     class_names = CLASSES_10B if args.dataset == '2016.10b' else CLASSES_10A
@@ -87,17 +87,21 @@ def main():
     # 推理
     print("\n[3/4] 推理中...")
     tested = 0
+    rng = np.random.RandomState(42)
     for (label, snr), samples in data.items():
         if label not in class_names or snr not in snr_range:
             continue
         if args.max_samples > 0 and tested >= args.max_samples:
             break
 
-        for i in range(min(args.per_bin, len(samples))):
+        # 随机采样 (避免顺序偏差, IQdata 前几帧可能有录制暂态)
+        n_take = min(args.per_bin, len(samples))
+        indices = rng.choice(len(samples), size=n_take, replace=False)
+        for idx in indices:
             if args.max_samples > 0 and tested >= args.max_samples:
                 break
 
-            iq = samples[i].astype(np.float32)
+            iq = samples[idx].astype(np.float32)
             true_label = class_names.index(label)
 
             if is_dual_input:

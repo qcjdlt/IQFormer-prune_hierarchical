@@ -316,7 +316,7 @@
     ║  ⚠ 必须使用完整路径, 不能用简写!                               ║
     ║                                                               ║
     ║  # batch=1 engine (单行, 避免续行符问题)                       ║
-    ║  trtexec --onnx=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model.onnx --saveEngine=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_int8_bs1.engine --int8
+    ║  trtexec --onnx=save_models/model_2016.10a_80_256_0.001_IQFormer_hierarchical_d0.1_e0.4_a0.35_ft_KD_distilled/model.onnx --saveEngine=save_models/model_2016.10a_80_256_0.001_IQFormer_hierarchical_d0.1_e0.4_a0.35_ft_KD_distilled/model_fp16_bs1.engine --fp16
     ║                                                               ║
     ║  # batch=16 engine (单行, min=opt=max=16)                     ║
     ║  trtexec --onnx=save_models/.../model_pruned_s_0.30.onnx --saveEngine=save_models/.../model_pruned_s_0.30_fp16_bs16.engine --fp16 --minShapes=input_iq:16x2x128,input_stft:16x1x32x128 --optShapes=input_iq:16x2x128,input_stft:16x1x32x128 --maxShapes=input_iq:16x2x128,input_stft:16x1x32x128
@@ -493,7 +493,7 @@
     cd ~/IQFormer-main
     
     # IQFormer (双输入): 自动使用金标准 STFT
-    python3 deploy/jetson_accuracy.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1_static.engine --data dataset/RML2016.10a_dict.pkl
+    python3 deploy/jetson_accuracy.py --engine save_models/model_2016.10a_80_256_0.001_IQFormer_hierarchical_d0.1_e0.4_a0.35_ft_KD_distilled/model_fp16_bs1.engine --data dataset/RML2016.10a_dict.pkl
     
     # 层级剪枝蒸馏模型
     python3 deploy/jetson_accuracy.py --engine save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1.engine --data dataset/RML2016.10a_dict.pkl
@@ -527,7 +527,7 @@
     cd ~/IQFormer-main
     
     # batch=1 延迟测试 (5000次推理)
-    trtexec --loadEngine=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_int8_bs1.engine --iterations=5000
+    trtexec --loadEngine=save_models/model_2016.10a_80_256_0.0005_IQFormer_tiny_KD_hierarchical_d0.1_e0.45/model_fp16_bs1.engine --iterations=5000
     
     # 输出示例:
     #   [I] Latency: min = 0.12 ms, max = 0.28 ms, mean = 0.15 ms

@@ -500,3 +500,364 @@ RuntimeError: Error(s) in loading state_dict for IQFormer:
   deploy/verify_onnx.py   (1处 import + 调用替换)
 
 状态: ✅ 已修复
+
+
+(IQ) zhangwenxiao@A100:~/IQ$ python distill.py --teacher IQFormer --teacher_weight save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt \
+      --student IQFormer --student_weight save_models/model_2016.10a_60_256_0.001_IQFormer/weight_hierarchical_d0.1_e0.4_a0.35_ft.pt \
+      --dataset 2016.10a --num_epochs 80
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+============================================================
+  知识蒸馏 — Teacher → Student
+============================================================
+  Teacher:  IQFormer  (save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt)
+  Student:  IQFormer_hierarchical_d0.1_e0.4_a0.35_ft
+    策略: 标准 Teacher → 剪枝 Student (蒸馏恢复精度)
+    权重: save_models/model_2016.10a_60_256_0.001_IQFormer/weight_hierarchical_d0.1_e0.4_a0.35_ft.pt
+  数据集:   2016.10a (11 类)
+  蒸馏参数: T=4.0  α=0.7
+  训练参数: epochs=80  batch=256  lr=0.001  weight_decay=0.0
+  设备:     cuda:0
+  保存路径: save_models/model_2016.10a_80_256_0.001_IQFormer_hierarchical_d0.1_e0.4_a0.35_ft_KD_distilled
+============================================================
+
+[1/5] 加载数据集...
+  Train: 132000  Val: 44000  Test: 44000
+
+[2/5] 加载 Teacher 模型...
+  [自动检测] 加载 IQFormer Teacher (自动适配标准/剪枝/变体/层级剪枝)...
+  Teacher 参数: 355,049
+  Teacher 已冻结 (requires_grad=False)
+
+[3/5] 构建 Student 模型...
+  [剪枝→蒸馏] 加载剪枝 Student: save_models/model_2016.10a_60_256_0.001_IQFormer/weight_hierarchical_d0.1_e0.4_a0.35_ft.pt
+  [自动适配] 检测到剪枝模型 (62 个模块 + 0 个参数形状已变)
+    head: [11,64] -> [11,58]
+    network.0.0.dwconv: 64 -> 58 ch
+    network.0.0.norm: 64 -> 58
+    network.0.0.pwconv1: 256 -> 154 ch
+    network.0.0.pwconv2: 64 -> 58 ch
+    network.0.1.attn.Proj: [64,64] -> [38,38]
+    network.0.1.attn.final: [64,64] -> [58,38]
+    network.0.1.attn.to_key: [64,64] -> [38,58]
+    network.0.1.attn.to_query: [64,64] -> [38,58]
+    network.0.1.linear.fc1: 256 -> 154 ch
+    network.0.1.linear.fc2: 64 -> 58 ch
+    network.0.1.linear.norm1: 64 -> 58
+    network.0.1.local_representation.dwconv: 64 -> 58 ch
+    network.0.1.local_representation.norm: 64 -> 58
+    network.0.1.local_representation.pwconv1: 64 -> 58 ch
+    network.0.1.local_representation.pwconv2: 64 -> 58 ch
+    network.1.0.dwconv: 64 -> 58 ch
+    network.1.0.norm: 64 -> 58
+    network.1.0.pwconv1: 256 -> 154 ch
+    network.1.0.pwconv2: 64 -> 58 ch
+    network.1.1.dwconv: 64 -> 58 ch
+    network.1.1.norm: 64 -> 58
+    network.1.1.pwconv1: 256 -> 154 ch
+    network.1.1.pwconv2: 64 -> 58 ch
+    network.1.2.attn.Proj: [64,64] -> [38,38]
+    network.1.2.attn.final: [64,64] -> [58,38]
+    network.1.2.attn.to_key: [64,64] -> [38,58]
+    network.1.2.attn.to_query: [64,64] -> [38,58]
+    network.1.2.linear.fc1: 256 -> 154 ch
+    network.1.2.linear.fc2: 64 -> 58 ch
+    network.1.2.linear.norm1: 64 -> 58
+    network.1.2.local_representation.dwconv: 64 -> 58 ch
+    network.1.2.local_representation.norm: 64 -> 58
+    network.1.2.local_representation.pwconv1: 64 -> 58 ch
+    network.1.2.local_representation.pwconv2: 64 -> 58 ch
+    network.2.0.dwconv: 64 -> 58 ch
+    network.2.0.norm: 64 -> 58
+    network.2.0.pwconv1: 256 -> 154 ch
+    network.2.0.pwconv2: 64 -> 58 ch
+    network.2.1.attn.Proj: [64,64] -> [38,38]
+    network.2.1.attn.final: [64,64] -> [58,38]
+    network.2.1.attn.to_key: [64,64] -> [38,58]
+    network.2.1.attn.to_query: [64,64] -> [38,58]
+    network.2.1.linear.fc1: 256 -> 154 ch
+    network.2.1.linear.fc2: 64 -> 58 ch
+    network.2.1.linear.norm1: 64 -> 58
+    network.2.1.local_representation.dwconv: 64 -> 58 ch
+    network.2.1.local_representation.norm: 64 -> 58
+    network.2.1.local_representation.pwconv1: 64 -> 58 ch
+    network.2.1.local_representation.pwconv2: 64 -> 58 ch
+    norm: 64 -> 58
+    patch_LSTM: hidden 32 -> 29
+    network.0.0.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.0.1.local_representation.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.0.1.attn.w_g: Parameter (64, 1) -> (38, 1)
+    network.1.0.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.1.1.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.1.2.local_representation.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.1.2.attn.w_g: Parameter (64, 1) -> (38, 1)
+    network.2.0.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.2.1.local_representation.layer_scale: Parameter (64, 1) -> (58, 1)
+    network.2.1.attn.w_g: Parameter (64, 1) -> (38, 1)
+  Student 参数: 213,095 (剪枝)
+  压缩比:       1.67x (40.0% 减少)
+
+[4/5] 开始蒸馏训练...
+  Epoch   0: total_loss=0.9701  ce=1.0866  kd=0.6983  acc=0.6086
+  Val acc=0.6069  best=0.6069  lr=1.00e-03 * BEST no_improve=0
+  Epoch   1: total_loss=0.9182  ce=1.0745  kd=0.5537  acc=0.6130
+  Val acc=0.6161  best=0.6161  lr=1.00e-03 * BEST no_improve=0
+  Epoch   2: total_loss=0.8878  ce=1.0629  kd=0.4793  acc=0.6172
+  Val acc=0.6114  best=0.6161  lr=1.00e-03 no_improve=1
+  Epoch   3: total_loss=0.8714  ce=1.0562  kd=0.4401  acc=0.6190
+  Val acc=0.6214  best=0.6214  lr=1.00e-03 * BEST no_improve=0
+  Epoch   4: total_loss=0.8562  ce=1.0501  kd=0.4038  acc=0.6216
+  Val acc=0.6218  best=0.6218  lr=1.00e-03 * BEST no_improve=0
+  Epoch   5: total_loss=0.8433  ce=1.0449  kd=0.3729  acc=0.6230
+  Val acc=0.6209  best=0.6218  lr=1.00e-03 no_improve=1
+  Epoch   6: total_loss=0.8326  ce=1.0397  kd=0.3493  acc=0.6244
+  Val acc=0.6237  best=0.6237  lr=1.00e-03 * BEST no_improve=0
+  Epoch   7: total_loss=0.8222  ce=1.0345  kd=0.3269  acc=0.6270
+  Val acc=0.6255  best=0.6255  lr=1.00e-03 * BEST no_improve=0
+  Epoch   8: total_loss=0.8168  ce=1.0314  kd=0.3161  acc=0.6275
+  Val acc=0.6232  best=0.6255  lr=1.00e-03 no_improve=1
+  Epoch   9: total_loss=0.8073  ce=1.0272  kd=0.2943  acc=0.6290
+  Val acc=0.6274  best=0.6274  lr=1.00e-03 * BEST no_improve=0
+  Epoch  10: total_loss=0.8024  ce=1.0247  kd=0.2836  acc=0.6304
+  Val acc=0.6287  best=0.6287  lr=1.00e-03 * BEST no_improve=0
+  Epoch  11: total_loss=0.7957  ce=1.0208  kd=0.2706  acc=0.6310
+  Val acc=0.6258  best=0.6287  lr=1.00e-03 no_improve=1
+  Epoch  12: total_loss=0.7887  ce=1.0171  kd=0.2556  acc=0.6330
+  Val acc=0.6302  best=0.6302  lr=1.00e-03 * BEST no_improve=0
+  Epoch  13: total_loss=0.7846  ce=1.0146  kd=0.2481  acc=0.6341
+  Val acc=0.6261  best=0.6302  lr=1.00e-03 no_improve=1
+  Epoch  14: total_loss=0.7848  ce=1.0149  kd=0.2477  acc=0.6339
+  Val acc=0.6283  best=0.6302  lr=1.00e-03 no_improve=2
+  Epoch  15: total_loss=0.7796  ce=1.0121  kd=0.2371  acc=0.6340
+  Val acc=0.6292  best=0.6302  lr=1.00e-03 no_improve=3
+  Epoch  16: total_loss=0.7725  ce=1.0082  kd=0.2228  acc=0.6362
+  Val acc=0.6298  best=0.6302  lr=1.00e-03 no_improve=4
+  Epoch  17: total_loss=0.7708  ce=1.0064  kd=0.2208  acc=0.6368
+  Val acc=0.6308  best=0.6308  lr=1.00e-03 * BEST no_improve=0
+  Epoch  18: total_loss=0.7669  ce=1.0038  kd=0.2142  acc=0.6385
+  Val acc=0.6298  best=0.6308  lr=1.00e-03 no_improve=1
+  Epoch  19: total_loss=0.7660  ce=1.0033  kd=0.2124  acc=0.6382
+  Val acc=0.6310  best=0.6310  lr=1.00e-03 * BEST no_improve=0
+  Epoch  20: total_loss=0.7647  ce=1.0020  kd=0.2110  acc=0.6386
+  Val acc=0.6318  best=0.6318  lr=1.00e-03 * BEST no_improve=0
+  Epoch  21: total_loss=0.7587  ce=0.9983  kd=0.1997  acc=0.6402
+  Val acc=0.6288  best=0.6318  lr=1.00e-03 no_improve=1
+  Epoch  22: total_loss=0.7571  ce=0.9972  kd=0.1970  acc=0.6400
+  Val acc=0.6296  best=0.6318  lr=1.00e-03 no_improve=2
+  Epoch  23: total_loss=0.7570  ce=0.9967  kd=0.1979  acc=0.6406
+  Val acc=0.6287  best=0.6318  lr=1.00e-03 no_improve=3
+  Epoch  24: total_loss=0.7522  ce=0.9928  kd=0.1910  acc=0.6417
+  Val acc=0.6314  best=0.6318  lr=1.00e-03 no_improve=4
+  Epoch  25: total_loss=0.7505  ce=0.9912  kd=0.1889  acc=0.6428
+  Val acc=0.6322  best=0.6322  lr=1.00e-03 * BEST no_improve=0
+  Epoch  26: total_loss=0.7480  ce=0.9897  kd=0.1842  acc=0.6429
+  Val acc=0.6295  best=0.6322  lr=1.00e-03 no_improve=1
+  Epoch  27: total_loss=0.7476  ce=0.9888  kd=0.1850  acc=0.6440
+  Val acc=0.6324  best=0.6324  lr=1.00e-03 * BEST no_improve=0
+  Epoch  28: total_loss=0.7437  ce=0.9858  kd=0.1790  acc=0.6445
+  Val acc=0.6311  best=0.6324  lr=1.00e-03 no_improve=1
+  Epoch  29: total_loss=0.7405  ce=0.9836  kd=0.1735  acc=0.6463
+  Val acc=0.6266  best=0.6324  lr=1.00e-03 no_improve=2
+  Epoch  30: total_loss=0.7406  ce=0.9824  kd=0.1765  acc=0.6463
+  Val acc=0.6310  best=0.6324  lr=1.00e-03 no_improve=3
+  Epoch  31: total_loss=0.7400  ce=0.9815  kd=0.1766  acc=0.6465
+  Val acc=0.6318  best=0.6324  lr=1.00e-03 no_improve=4
+  Epoch  32: total_loss=0.7351  ce=0.9776  kd=0.1694  acc=0.6475
+  Val acc=0.6298  best=0.6324  lr=1.00e-03 no_improve=5
+  Epoch  33: total_loss=0.7340  ce=0.9768  kd=0.1674  acc=0.6475
+  Val acc=0.6331  best=0.6331  lr=1.00e-03 * BEST no_improve=0
+  Epoch  34: total_loss=0.7342  ce=0.9754  kd=0.1715  acc=0.6485
+  Val acc=0.6320  best=0.6331  lr=1.00e-03 no_improve=1
+  Epoch  35: total_loss=0.7315  ce=0.9735  kd=0.1669  acc=0.6498
+  Val acc=0.6250  best=0.6331  lr=1.00e-03 no_improve=2
+  Epoch  36: total_loss=0.7323  ce=0.9730  kd=0.1708  acc=0.6503
+  Val acc=0.6300  best=0.6331  lr=1.00e-03 no_improve=3
+  Epoch  37: total_loss=0.7267  ce=0.9688  kd=0.1619  acc=0.6525
+  Val acc=0.6339  best=0.6339  lr=1.00e-03 * BEST no_improve=0
+  Epoch  38: total_loss=0.7239  ce=0.9659  kd=0.1592  acc=0.6522
+  Val acc=0.6300  best=0.6339  lr=1.00e-03 no_improve=1
+  Epoch  39: total_loss=0.7224  ce=0.9636  kd=0.1596  acc=0.6528
+  Val acc=0.6323  best=0.6339  lr=1.00e-03 no_improve=2
+  Epoch  40: total_loss=0.7220  ce=0.9632  kd=0.1594  acc=0.6536
+  Val acc=0.6320  best=0.6339  lr=1.00e-03 no_improve=3
+  Epoch  41: total_loss=0.7210  ce=0.9613  kd=0.1601  acc=0.6545
+  Val acc=0.6306  best=0.6339  lr=1.00e-03 no_improve=4
+  Epoch  42: total_loss=0.7204  ce=0.9588  kd=0.1642  acc=0.6558
+  Val acc=0.6332  best=0.6339  lr=1.00e-03 no_improve=5
+  Epoch  43: total_loss=0.7186  ce=0.9575  kd=0.1612  acc=0.6559
+  Val acc=0.6329  best=0.6339  lr=5.00e-04 no_improve=6
+  Epoch  44: total_loss=0.7000  ce=0.9413  kd=0.1369  acc=0.6637
+  Val acc=0.6329  best=0.6339  lr=5.00e-04 no_improve=7
+  Epoch  45: total_loss=0.6972  ce=0.9370  kd=0.1378  acc=0.6647
+  Val acc=0.6322  best=0.6339  lr=5.00e-04 no_improve=8
+  Epoch  46: total_loss=0.6937  ce=0.9326  kd=0.1361  acc=0.6677
+  Val acc=0.6337  best=0.6339  lr=5.00e-04 no_improve=9
+  Epoch  47: total_loss=0.6923  ce=0.9299  kd=0.1379  acc=0.6675
+  Val acc=0.6321  best=0.6339  lr=5.00e-04 no_improve=10
+  Epoch  48: total_loss=0.6921  ce=0.9282  kd=0.1410  acc=0.6679
+  Val acc=0.6319  best=0.6339  lr=5.00e-04 no_improve=11
+  Epoch  49: total_loss=0.6891  ce=0.9242  kd=0.1405  acc=0.6697
+  Val acc=0.6326  best=0.6339  lr=2.50e-04 no_improve=12
+  早停 @ epoch 49 (best=0.6339)
+
+[5/5] 最终测试 (加载最佳 Student 权重)...
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/distill.py", line 868, in <module>
+    main()
+  File "/home/zhangwenxiao/IQ/distill.py", line 795, in main
+    best_student.load_state_dict(
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 2638, in load_state_dict
+    raise RuntimeError(
+RuntimeError: Error(s) in loading state_dict for IQFormer:
+        size mismatch for network.0.0.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.0.0.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.0.0.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.0.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.0.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.0.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.0.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.0.pwconv1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.0.0.pwconv1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.0.0.pwconv2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.0.0.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.0.1.local_representation.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.0.1.local_representation.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.pwconv1.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.0.1.local_representation.pwconv1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.local_representation.pwconv2.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.0.1.local_representation.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.attn.w_g: copying a param with shape torch.Size([38, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.0.1.attn.to_query.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.0.1.attn.to_query.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.attn.to_key.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.0.1.attn.to_key.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.attn.Proj.weight: copying a param with shape torch.Size([38, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.0.1.attn.Proj.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.attn.final.weight: copying a param with shape torch.Size([58, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.0.1.attn.final.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.linear.norm1.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.linear.norm1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.linear.norm1.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.linear.norm1.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.0.1.linear.fc1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.0.1.linear.fc1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.0.1.linear.fc2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.0.1.linear.fc2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.1.0.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.1.0.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.0.pwconv1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.1.0.pwconv1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.1.0.pwconv2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.1.0.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.1.1.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.1.1.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.1.pwconv1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.1.1.pwconv1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.1.1.pwconv2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.1.1.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.1.2.local_representation.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.1.2.local_representation.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.pwconv1.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.1.2.local_representation.pwconv1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.local_representation.pwconv2.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.1.2.local_representation.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.attn.w_g: copying a param with shape torch.Size([38, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.1.2.attn.to_query.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.1.2.attn.to_query.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.attn.to_key.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.1.2.attn.to_key.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.attn.Proj.weight: copying a param with shape torch.Size([38, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.1.2.attn.Proj.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.attn.final.weight: copying a param with shape torch.Size([58, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.1.2.attn.final.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.linear.norm1.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.linear.norm1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.linear.norm1.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.linear.norm1.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.1.2.linear.fc1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.1.2.linear.fc1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.1.2.linear.fc2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.1.2.linear.fc2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.2.0.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.2.0.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.0.pwconv1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.2.0.pwconv1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.2.0.pwconv2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.2.0.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.layer_scale: copying a param with shape torch.Size([58, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.2.1.local_representation.dwconv.weight: copying a param with shape torch.Size([58, 1, 3]) from checkpoint, the shape in current model is torch.Size([64, 1, 3]).
+        size mismatch for network.2.1.local_representation.dwconv.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.pwconv1.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.2.1.local_representation.pwconv1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.local_representation.pwconv2.weight: copying a param with shape torch.Size([58, 58, 1]) from checkpoint, the shape in current model is torch.Size([64, 64, 1]).
+        size mismatch for network.2.1.local_representation.pwconv2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.attn.w_g: copying a param with shape torch.Size([38, 1]) from checkpoint, the shape in current model is torch.Size([64, 1]).
+        size mismatch for network.2.1.attn.to_query.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.2.1.attn.to_query.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.attn.to_key.weight: copying a param with shape torch.Size([38, 58]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.2.1.attn.to_key.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.attn.Proj.weight: copying a param with shape torch.Size([38, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.2.1.attn.Proj.bias: copying a param with shape torch.Size([38]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.attn.final.weight: copying a param with shape torch.Size([58, 38]) from checkpoint, the shape in current model is torch.Size([64, 64]).
+        size mismatch for network.2.1.attn.final.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.linear.norm1.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.linear.norm1.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.linear.norm1.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.linear.norm1.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for network.2.1.linear.fc1.weight: copying a param with shape torch.Size([154, 58, 1]) from checkpoint, the shape in current model is torch.Size([256, 64, 1]).
+        size mismatch for network.2.1.linear.fc1.bias: copying a param with shape torch.Size([154]) from checkpoint, the shape in current model is torch.Size([256]).
+        size mismatch for network.2.1.linear.fc2.weight: copying a param with shape torch.Size([58, 154, 1]) from checkpoint, the shape in current model is torch.Size([64, 256, 1]).
+        size mismatch for network.2.1.linear.fc2.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for patch_LSTM.weight_ih_l0: copying a param with shape torch.Size([116, 32]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0: copying a param with shape torch.Size([116, 29]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l0_reverse: copying a param with shape torch.Size([116, 32]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.weight_hh_l0_reverse: copying a param with shape torch.Size([116, 29]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l0_reverse: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l0_reverse: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1: copying a param with shape torch.Size([116, 58]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1: copying a param with shape torch.Size([116, 29]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.weight_ih_l1_reverse: copying a param with shape torch.Size([116, 58]) from checkpoint, the shape in current model is torch.Size([128, 64]).
+        size mismatch for patch_LSTM.weight_hh_l1_reverse: copying a param with shape torch.Size([116, 29]) from checkpoint, the shape in current model is torch.Size([128, 32]).
+        size mismatch for patch_LSTM.bias_ih_l1_reverse: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for patch_LSTM.bias_hh_l1_reverse: copying a param with shape torch.Size([116]) from checkpoint, the shape in current model is torch.Size([128]).
+        size mismatch for norm.weight: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.bias: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_mean: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for norm.running_var: copying a param with shape torch.Size([58]) from checkpoint, the shape in current model is torch.Size([64]).
+        size mismatch for head.weight: copying a param with shape torch.Size([11, 58]) from checkpoint, the shape in current model is torch.Size([11, 64]).
+

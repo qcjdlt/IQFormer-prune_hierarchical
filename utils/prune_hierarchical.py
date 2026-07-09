@@ -404,8 +404,12 @@ def _prune_attention_token_dim(block, prune_ratio):
 
     仅剪 token_dim, 不减 num_heads.
     例: token_dim=64, num_heads=2 → token_dim=48, num_heads=2
+
+    ⚠ 关键: final 输出维度必须等于当前 dim (in_dims), 而非 pruned token_dim.
+       IQFormer_Encoder 的 residual 连接要求 attn 输出 dim == 主通道 dim.
     """
     attn = block.attn if hasattr(block, 'attn') else block
+    current_dim = attn.to_query.in_features   # 当前主通道 dim (Phase 1 后已调整)
     num_heads = attn.to_query.out_features // attn.final.out_features \
         if hasattr(attn, 'final') else 1
 
@@ -416,9 +420,9 @@ def _prune_attention_token_dim(block, prune_ratio):
 
     device = attn.to_query.weight.device
 
-    # to_query: [old_total, in_features] → [new_total, in_features]
-    _rebuild_linear(attn, 'to_query', attn.to_query.in_features, new_total, device)
-    _rebuild_linear(attn, 'to_key',   attn.to_key.in_features, new_total, device)
+    # to_query: [old_total, in_features] → [new_total, current_dim]
+    _rebuild_linear(attn, 'to_query', current_dim, new_total, device)
+    _rebuild_linear(attn, 'to_key',   current_dim, new_total, device)
 
     # w_g: [old_total, 1] → [new_total, 1]
     attn.w_g = nn.Parameter(torch.randn(new_total, 1, device=device))
@@ -426,8 +430,9 @@ def _prune_attention_token_dim(block, prune_ratio):
     # Proj: [old_total, old_total] → [new_total, new_total]
     _rebuild_linear(attn, 'Proj', new_total, new_total, device)
 
-    # final: [old_total, old_token] → [new_total, new_token]
-    _rebuild_linear(attn, 'final', new_total, new_token, device)
+    # final: [new_total, old_token] → [new_total, current_dim]  ← 修复 #6
+    #   out_features = current_dim (非 new_token), 确保 attn 输出与 residual dim 一致
+    _rebuild_linear(attn, 'final', new_total, current_dim, device)
 
 
 def _rebuild_linear(owner, attr_name, in_features, out_features, device):
@@ -1088,8 +1093,8 @@ def _cli():
     # ── 微调参数 ──
     parser.add_argument('--finetune', action='store_true', default=False,
                         help='剪枝后微调恢复精度 (需要数据集)')
-    parser.add_argument('--finetune-epochs', type=int, default=20,
-                        help='微调轮数 (default: 20)')
+    parser.add_argument('--finetune-epochs', type=int, default=40,
+                        help='微调轮数 (default: 40)')
     parser.add_argument('--finetune-lr', type=float, default=None,
                         help='微调学习率 (default: 原始lr*0.1; 建议 1e-4)')
     parser.add_argument('--database-path', type=str, default='./dataset',

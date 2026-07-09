@@ -1,0 +1,23 @@
+# ALPHA-Prune 问题记录
+
+## #1: target=0.3 但实际压缩率仅 19.25%
+【根因】dp_solve_3d() 用硬编码权重 0.50/0.35/0.15 估算压缩率, 与实际模型参数分布不符
+【修复】新增 compute_param_distribution() + estimate_actual_compression() + check_feasibility()
+【状态】✅ 已修复 (2026-06-30)
+
+## #2: target=0.7 生成失败
+【根因】维度上限 max_dim=0.40/max_exp=0.50/max_attn=0.35 → 最大可达仅 ~42%
+【修复】加载模型后立即 check_feasibility(), 不可行时抛出 ValueError 并给出建议
+【状态】✅ 已修复 (2026-06-30)
+
+
+## #3: 估算压缩率低于实际
+【根因】estimate_actual_compression() 用 dim_ratio×pct_dim + exp_ratio×pct_exp + attn_ratio×pct_attn, 未计入 dim 剪枝对 expansion conv 和 attention 输入维度的级联效应
+【修复】Step 5 后立即执行 hierarchical_prune() 获取真实参数压缩率, 替代公式估算
+【状态】✅ 已修复 (2026-06-30)
+
+## #4: 实际压缩率仍低于目标 (预算感知选择未实现)
+【根因】dp_solve_3d 选择逻辑为 min(d) — 永远选候选范围内失真最小的 ratio。C_target 仅约束候选范围, 不约束最终选择。dim 选最低→0.05, exp 选最低→0.40, attn 选最低→0.35, 最终压缩率远低于 target
+【分析】C_target 出现在 exp_lo=target-0.1, exp_hi=target+0.1, 但选择 min distortion 时始终取 lo 端
+【待修复】将选择逻辑改为 budget-aware: 失真≤中位数×1.5 的候选中选最接近 C_target 的 ratio
+【状态】⏳ 待后续实现

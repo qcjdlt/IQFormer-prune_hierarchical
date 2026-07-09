@@ -58,18 +58,33 @@ IQFormer 自动调制识别项目：将剪枝后模型部署到 NVIDIA Jetson AG
 
 - ✅ **新增 `utils/diagnose_pruned_weights.py`**: 剪枝权重诊断工具 (检查reparam固化/通道数/值范围/head匹配)
 
-### 本次会话 (PC端, 2026-06-30) — TRT 10.x API 适配 & FP32 精度系统性诊断
-- ✅ **重写 `deploy/trt_inference.py`**: TRT 8.x `execute_async_v2` + `bindings` → TRT 10.x `execute_async_v3` + `set_tensor_address`
-- ✅ **增强 `deploy/build_trt.py`**: FP32 构建时 `config.clear_flag(TF32)` + `_print_build_script()` 单行格式
-- ✅ **修复 `main.py`**: `--model_path` 改用 `load_model_smart()` 加载剪枝/层级剪枝权重
-- ✅ **新增 `doc/Jetson_TRT精度异常问题记录.md`**: 完整诊断记录(表现形式/排除项/测试数据/后续思路)
-- ❌ **FP32 TRT 精度系统性下降 — 未解决 (TF32不是根因)**:
-  - tiny 层级剪枝 (44K): ONNX RT 59.80% → TRT 51.36% (-8.44pp), logit diff=11.37
-  - 标准剪枝 30% (250K): ONNX RT 62.40% → TRT 59.60% (-2.80pp), logit diff=6.65
-  - **全新未剪枝 2-epoch**: logit diff=6.53, QPSK→8PSK 误判
-  - 已排除: TF32, 优化级别, cuDNN, STFT, 数据, ONNX导出, 剪枝/蒸馏, .data缺失
-  - 根因假设: IQFormer ONNX 图结构 (BiLSTM/depthwise Conv/Attention) 在 TRT 10.3 上系统性不兼容
-  - 下一步: opset=13 测试 → 逐层对比 → 算子替换
+### 本次会话 (PC端, 2026-06-30~07-06) — TRT 10.x 修复 & ALPHA-Prune & 蒸馏策略重构 & USRP 录制数据管线
+
+**TRT 10.x API 适配:**
+- ✅ **重写 `deploy/trt_inference.py`**: execute_async_v2→v3 + set_tensor_address
+- ✅ **增强 `deploy/build_trt.py`**: config.clear_flag(TF32) + 单行命令格式
+- ❌ **FP32 TRT 精度系统性下降 — 未解决**: 所有 IQFormer ONNX 在 TRT 10.3 上 logit 错误 (max diff 6-11), 已排除 TF32/优化级/cuDNN/STFT/数据/ONNX/剪枝, 根因在算子层
+
+**ALPHA-Prune 自适应层级剪枝参数生成器:**
+- ✅ **新增 `utils/alpha_prune.py`** (~550行): 校准集→失真曲线→OWL修正→ATP基线→DP求解→HierarchicalPruneConfig
+- ✅ 约束: dim≤0.20, exp≤0.90, attn≤0.40; 可行性检查 `check_feasibility()`; 真实压缩率执行 `hierarchical_prune()` 获取
+- ✅ 可视化: `plot_distortion_curves()` (曲线图) + `plot_distortion_heatmap()` (Stage×维度柱状对比图, 0.1步进)
+- ⚠ 已知局限: DP 选最小失真非最接近 target; C_target 约束路径已完整分析, budget-aware 选择待后续实现
+- ✅ 新增 `doc/ALPHA-Prune问题.txt` (4条: 压缩率估算/目标不可行/级联效应/budget-aware)
+
+**层级剪枝修复:**
+- ✅ **修复 #6**: `_prune_attention_token_dim()` 中 attn.final 输出维度从 new_token→current_dim, 解决 residual 不匹配
+
+**蒸馏策略重构:**
+- ✅ **distill.py 重构**: 新增 `--student_weight` → 标准 Teacher + 剪枝 Student + 蒸馏恢复精度 (替代旧剪枝Teacher→tiny策略)
+- ✅ `build_student()` 支持从剪枝权重加载; `--teacher_is_pruned` 标记废弃
+
+**USRP 录制数据管线:**
+- ✅ **新增 `utils/convert_iq_to_pkl.py`**: .iq→pickle, per-frame DC去除 + RMS归一化 (target=0.00615)
+- ✅ **新增 `utils/finetune_recorded.py`**: 录制数据微调, RML2016重放防遗忘, 仅微调深层
+- ✅ **新增 `utils/test_recorded.py`**: 录制数据精度测试, per-mod+per-SNR输出
+- ✅ **修复 `deploy/benchmark.py`**: benchmark_accuracy 随机采样替代顺序取前5帧
+- ✅ tiny 层级剪枝模型 微调后录制数据精度: 63.92% (8PSK=61%, BPSK=86%, QAM16=50%, QPSK=59%)
 - ✅ **定位 AM-DSB 高 SNR 精度崩溃根因**: STFT 仅对 I 通道计算 `stft(iq[0,:],...)`，丢弃 Q 路相位信息 → 模型无法区分幅度调制(AM-DSB)和频率调制(WBFM)，高 SNR 下 AM-DSB 仅 28%
 - ✅ **金标准 STFT 参数升级**: `dataset/dataset.py:75` 从 `stft(iq[0,:], 1.0, 'blackman', 31, 30, 128)` → `stft(iq[0,:]+1j*iq[1,:], 1.0, 'blackman', 31, 30, 128)` → `np.abs(Zxx[:32,:])`。复数 IQ 输入保留完整 I/Q 相位信息，WBFM 的频率调制特征进入 STFT 幅度谱
 - ✅ **同步更新 8 个文件**: `dataset/dataset.py`, `dataset/datasetstft.py`, `doc/claude.md`, `doc/单USRP闭环信号识别部署方案.md`(3处内嵌脚本+1处表格), `doc/Jetson_部署步骤指南.txt`, `doc/项目完整介绍.md`, `doc/DEPLOY_JETSON_AGX_ORIN.md`
@@ -248,14 +263,16 @@ IQFormer 自动调制识别项目：将剪枝后模型部署到 NVIDIA Jetson AG
 
 **P1（后续深度优化）**
 - [ ] INT8 量化 (需校准数据)
-- [ ] CUDA Graph 加速测试
+- [x] ALPHA-Prune 自适应剪枝参数生成 ✅
+- [x] 层级剪枝蒸馏策略重构 ✅
 - [ ] 多剪枝率对比 (15%/30%/45%/60%) → Pareto曲线
 
 **P2（创新方向）**
-- [ ] 知识蒸馏替代剪枝
+- [x] ALPHA-Prune → `utils/alpha_prune.py` ✅
+- [x] 剪枝→蒸馏精度恢复 (`distill.py --student_weight`) ✅
+- [x] 自采/OTA 真实信号验证 (4类63.92%) ✅
 - [ ] DLA 卸载实验
 - [ ] 多流并发推理
-- [ ] 自采/OTA 真实信号验证
 
 # 关键决策 (更新)
 
@@ -335,7 +352,7 @@ trtexec: /usr/src/tensorrt/bin/trtexec
 | 4 | `cannot access libcublas*` | JetPack 6.1 库路径变化 | 不影响功能，TensorRT 通过 LD_LIBRARY_PATH 自动找到 |
 | 5 | FP16 构建 `clamp_min` warning | FP32→FP16 精度转换 | 不影响正确性，正常现象 |
 | 6 | 首次 trtexec 报 "Model missing or format not recognized" | 使用了 `~` 路径简写 | 改用 `$HOME` 或绝对路径 |
-| 7 | TRT 10.x `deploy/trt_inference.py` 不兼容 | 该脚本使用 `execute_async_v2` (TRT 8.x)，TRT 10.x 已移除 | 部署指南内嵌新版 `execute_async_v3` + `set_tensor_address` 脚本 |
+| 7 | TRT 10.x `deploy/trt_inference.py` 不兼容 | 该脚本使用 `execute_async_v2` (TRT 8.x)，TRT 10.x 已移除 | ✅ 已重写为 `execute_async_v3` + `set_tensor_address` (参照 jetson_infer.py) |
 | 16 | `IndentationError: unexpected indent` @ `python -c` 多行代码 | 多行命令含前导空格, Python解析为缩进块 | 用 heredoc 写入临时.py文件执行, 避免-c缩进问题 |
 | 17 | `SyntaxError: Non-UTF-8 code '\xb6'` @ jetson_infer_npz.py:4 | 文件编码损坏, 中文字节被截断 | 删除后 heredoc 重建文件 (纯UTF-8); 或添加 `# -*- coding: latin-1 -*-` |
 | 18 | `Too many levels of symbolic links` @ model_fp16.engine | engine 路径是损坏的符号链接 (循环/过深) | `rm` 后重新 `trtexec --saveEngine` 构建 |

@@ -533,3 +533,145 @@ RuntimeError: /github/workspace/onnx/version_converter/adapters/axes_input_to_at
 3. dynamic_axes 保留 (兼容旧版 PyTorch, 新版自动忽略)
 
 状态: ✅ 已修复
+
+
+
+(IQ) zhangwenxiao@A100:~/IQ$ python utils/prune_hierarchical.py \
+    --weight save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt \
+    --dataset 2016.10a \
+    --stage-dims 0.1,0.1,0.1 --expansion 0.4 --attention 0.35 \
+    --finetune --finetune-epochs 20 --device cuda
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/layers/__init__.py:49: FutureWarning: Importing from timm.models.layers is deprecated, please import via timm.layers
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.layers", FutureWarning)
+/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/timm/models/registry.py:4: FutureWarning: Importing from timm.models.registry is deprecated, please import via timm.models
+  warnings.warn(f"Importing from {__name__} is deprecated, please import via timm.models", FutureWarning)
+
+============================================================
+  IQFormer 层级剪枝 — 生产模式
+============================================================
+  权重:    save_models/model_2016.10a_60_256_0.001_IQFormer/weight.pt
+  数据集:  2016.10a
+  Stage dim 剪枝率: [0.1, 0.1, 0.1]
+  Expansion: 0.4  Attention: 0.35  LSTM: 0.0
+
+  Loading model ...
+  原始参数: 355,049
+
+============================================================
+  层级结构化剪枝
+============================================================
+  配置: HierarchicalPruneConfig(stage_dims=[0.1, 0.1, 0.1], expansion=0.4, attn_token=0.35)
+
+  [Phase 1] Stage-dim 主通道剪枝
+  ────────────────────────────────────────
+  [Stage 0] dim 64 → 58  (10% pruned, keep 58/64)
+    BiLSTM: hidden 32 → 29 (output 64 → 58)
+  [Stage 1] dim 64 → 58  (10% pruned, keep 58/64)
+  [Stage 2] dim 64 → 58  (10% pruned, keep 58/64)
+  [Final] norm + head: input dim adjusted to 58
+
+  [Phase 2] Block-expansion 膨胀维剪枝 (ratio=0.4)
+  ────────────────────────────────────────
+
+  [Phase 3] Attention token_dim 剪枝 (ratio=0.35)
+  ────────────────────────────────────────
+  [Attention] 3 个 Attention 层 token_dim 已剪枝 (ratio=35%)
+
+  ────────────────────────────────────────
+  SUMMARY: 355,049 → 212,031 params (-40.3%)
+============================================================
+
+
+──────────────────────────────────────────────────
+  [微调] 加载数据集 ...
+  训练集: 132000  验证集: 44000  类别: 11
+  微调配置: epochs=20  lr=0.0001  batch=256  patience=5  device=cuda
+──────────────────────────────────────────────────
+Epoch 0:   0%|                                                                                                                                                                                                                                                                                  | 0/516 [00:00<?, ?it/s]
+Traceback (most recent call last):
+  File "/home/zhangwenxiao/IQ/utils/prune_hierarchical.py", line 1239, in <module>
+    _cli()
+  File "/home/zhangwenxiao/IQ/utils/prune_hierarchical.py", line 1151, in _cli
+    _finetune_model(pruned_model, args, info)
+  File "/home/zhangwenxiao/IQ/utils/prune_hierarchical.py", line 994, in _finetune_model
+    train_loss, train_acc, _, _ = train_epoch(
+                                  ^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/utils/traintest.py", line 32, in train_epoch
+    batch_out = model(batch_x,batch_stft)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/model/IQFormer.py", line 395, in forward
+    x = self.forward_tokens(x.permute(0, 2, 1))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/model/IQFormer.py", line 385, in forward_tokens
+    x = block(x)
+        ^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/container.py", line 253, in forward
+    input = module(input)
+            ^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/miniconda3/envs/IQ/lib/python3.11/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/zhangwenxiao/IQ/model/IQFormer.py", line 279, in forward
+    x = x + self.drop_path(
+        ^^^^^^^^^^^^^^^^^^^
+RuntimeError: The size of tensor a (58) must match the size of tensor b (38) at non-singleton dimension 1
+
+
+
+════════════════════════════════════════════════════════════════
+报错 #6: RuntimeError — Attention 剪枝后 residual 维度不匹配
+════════════════════════════════════════════════════════════════
+
+日期: 2026-06-30
+环境: GPU服务器 (A100)
+操作: python utils/prune_hierarchical.py --stage-dims 0.1,0.1,0.1 --expansion 0.4 --attention 0.35 --finetune
+      (ALPHA-Prune 生成的参数)
+
+报错:
+  RuntimeError: The size of tensor a (58) must match the size of tensor b (38) at non-singleton dimension 1
+  位置: model/IQFormer.py:279, IQFormer_Encoder.forward()
+        x = x + self.drop_path(self.attn(...).permute(0,2,1))
+
+════════════════════════════════════════════════════════════════
+原因分析
+════════════════════════════════════════════════════════════════
+
+1. ALPHA-Prune 输出: stage_dims=[0.1,0.1,0.1], expansion=0.4, attention=0.35
+2. dim 剪枝: 64→58 (all stages, 10%)
+3. attention 剪枝: token_dim=58→38 (58*0.65, 35% pruned)
+4. EfficientAdditiveAttnetion.final 输出维度 = token_dim(=38)
+5. 但 IQFormer_Encoder 的 residual 连接期望 attn 输出维度 = dim(=58)
+6. residual add: (B,58,L) + (B,38,L) → RuntimeError
+
+根因: prune_hierarchical.py _apply_attention_prune() 中,
+      attention token_dim 缩减后, attn.final 的 output_features
+      仍为 token_dim(38), 未适配 residual 所需的当前 dim(58)
+
+════════════════════════════════════════════════════════════════
+修复方向
+════════════════════════════════════════════════════════════════
+
+attn.final 输出应从 token_dim 改为当前 dim:
+  self.final = nn.Linear(new_token_dim * num_heads, dim)
+确保 attention 分支输出与 residual 路径维度一致
+
+状态: ⏳ 待修复
+【修复】prune_hierarchical.py:430 — final.out_features 从 new_token 改为 current_dim
+  - 保存 current_dim = attn.to_query.in_features (Phase 1 后已调整为主通道 dim)
+  - attn.final: Linear(new_total → current_dim) 确保 attention 分支输出与 residual 路径维度一致
+状态: ✅ 已修复 (2026-06-30)

@@ -1,37 +1,24 @@
 
 """
-知识蒸馏脚本 — 从训练好的 Teacher 模型蒸馏到更小的 Student 模型.
+知识蒸馏脚本 — 支持两种策略:
 
-支持蒸馏范式:
-  1. 同架构蒸馏: IQFormer(大) → IQFormer(小)  (tiny/small/medium)
-  2. 跨架构蒸馏: IQFormer → MCLDNN/PETCGDNN/MCFormer/FEA_T/AMCNET
-  3. 跨架构蒸馏: 任意单输入模型 → 更小的单输入模型
-  4. **剪枝+蒸馏组合**: 剪枝后IQFormer → IQFormer-tiny/small (--teacher_is_pruned)
+【推荐】剪枝→蒸馏 (精度恢复):
+  标准 Teacher + 剪枝 Student → 蒸馏恢复剪枝损失的精度
+  python distill.py --teacher IQFormer --teacher_weight weight.pt \
+      --student IQFormer --student_weight weight_pruned_s_0.30.pt \
+      --dataset 2016.10a
 
-蒸馏损失: L = α·CE(student, y) + (1-α)·T²·KL(softmax(teacher/T), softmax(student/T))
-
-用法:
-  # IQFormer 蒸馏到 small 变体
-  python distill.py --teacher IQFormer --teacher_weight save_models/.../weight.pt \
-      --student IQFormer --student_config small --dataset 2016.10a
-
-  # IQFormer 蒸馏到 MCLDNN (跨架构)
-  python distill.py --teacher IQFormer --teacher_weight save_models/.../weight.pt \
-      --student MCLDNN --dataset 2016.10a
-
-  # ★ 剪枝后 IQFormer → IQFormer-tiny (剪枝蒸馏组合, 突破147K参数地板)
-  python distill.py --teacher IQFormer \
-      --teacher_weight save_models/.../weight_pruned_s_0.90.pt \
-      --teacher_is_pruned \
+【旧】标准→变体 (架构压缩):
+  Teacher → tiny/small/medium Student (固定预设)
+  python distill.py --teacher IQFormer --teacher_weight weight.pt \
       --student IQFormer --student_config tiny --dataset 2016.10a
 
-  # 自定义蒸馏超参数
-  python distill.py --teacher IQFormer --teacher_weight save_models/.../weight.pt \
-      --student IQFormer --student_config tiny --dataset 2016.10a \
-      --temperature 3.0 --alpha 0.5 --num_epochs 80 --lr 0.0005
-
+蒸馏损失: L = α·CE(student, y) + (1-α)·T²·KL(softmax(teacher/T), softmax(student/T))
+"""
+# (旧用法已省略, 见 --help)
+_ = """
 产出:
-  save_models/model_{dataset}_{epochs}_{batch}_{lr}_{student_tag}_KD[_pruned_{s|u}_{ratio}|_hierarchical_{params}]/
+  save_models/model_{dataset}_{epochs}_{batch}_{lr}_{student_tag}_KD[_distilled]/
     ├── weight.pt              ← 蒸馏后的 Student 权重
     └── logs/...               ← 训练日志 (Train_Epoch.csv, Val_Epoch.csv, Test_ACC.csv)
 
@@ -193,16 +180,34 @@ def build_single_input_model(model_name, num_classes):
     return model_cls(**kwargs)
 
 
-def build_student(model_name, num_classes, student_config=None):
+def build_student(model_name, num_classes, student_config=None,
+                   student_weight=None, dataset_name=None, device='cpu'):
     """构造 Student 模型.
 
     Args:
-        model_name:       'IQFormer' | 'MCLDNN' | 'PETCGDNN' | ...
-        num_classes:      类别数
-        student_config:   IQFormer 小型化预设名 ('tiny'|'small'|'medium') 或 None
+        model_name:     'IQFormer' | 'MCLDNN' | 'PETCGDNN' | ...
+        num_classes:    类别数
+        student_config: IQFormer 小型化预设名 ('tiny'|'small'|'medium') 或 None
+        student_weight: 剪枝后权重路径 (设置后自动加载, student_config 失效)
+        dataset_name:   数据集名 (student_weight 时需要)
+        device:         目标设备
     Returns:
         student model 实例
     """
+    # ── 新策略: 剪枝后 Student (权重直接加载) ──
+    if student_weight is not None:
+        if not dataset_name:
+            raise ValueError('--student_weight 需要 --dataset 参数')
+        if not os.path.exists(student_weight):
+            raise FileNotFoundError(f'Student 权重不存在: {student_weight}')
+        print(f'  [剪枝→蒸馏] 加载剪枝 Student: {student_weight}')
+        model, n_params, is_pruned = load_model_smart(
+            dataset_name, student_weight, device)
+        tag = ' (剪枝)' if is_pruned else ''
+        print(f'  Student 参数: {n_params:,}{tag}')
+        return model
+
+    # ── 旧策略: 从预设构建全新 Student ──
     if model_name == 'IQFormer':
         if student_config is None or student_config == 'standard':
             return build_iqformer('standard', num_classes)
@@ -518,8 +523,9 @@ def main():
     parser.add_argument('--teacher_weight', type=str, required=True,
                         help='Teacher 权重文件路径 (.pt)')
     parser.add_argument('--teacher_is_pruned', action='store_true', default=False,
-                        help='Teacher 来自剪枝/层级剪枝 (仅影响目录命名后缀, '
-                             'load_model_smart 自动适配通道; IQFormer 无需加此参数也可加载)')
+                        help='[已废弃] Teacher 来自剪枝模型. '
+                             '新策略推荐标准 Teacher + 剪枝 Student, '
+                             '用 --student_weight 指定剪枝后 Student 权重')
 
     # ── Student ────────────────────────────────────────────────────────
     parser.add_argument('--student', type=str, required=True,
@@ -529,7 +535,13 @@ def main():
     parser.add_argument('--student_config', type=str, default=None,
                         choices=[None, 'standard', 'tiny', 'small', 'medium'],
                         help='IQFormer Student 小型化预设 '
-                             '(tiny/small/medium, 仅对 IQFormer 有效)')
+                             '(tiny/small/medium). '
+                             '与 --student_weight 互斥')
+    parser.add_argument('--student_weight', type=str, default=None,
+                        help='Student 权重文件路径 (.pt). '
+                             '用于剪枝→蒸馏策略: 标准 Teacher + 剪枝 Student, '
+                             '蒸馏恢复剪枝损失的精度. '
+                             '设置后 --student_config 失效')
 
     # ── 数据集 ─────────────────────────────────────────────────────────
     parser.add_argument('--dataset', type=str, default='2016.10a',
@@ -569,11 +581,18 @@ def main():
     if not os.path.exists(args.teacher_weight):
         sys.exit(f'Teacher 权重文件不存在: {args.teacher_weight}')
 
+    if args.student_weight and not os.path.exists(args.student_weight):
+        sys.exit(f'Student 权重文件不存在: {args.student_weight}')
+
+    if args.student_weight and args.student_config:
+        print('  [提示] --student_weight 已设置, --student_config 被忽略')
+        args.student_config = None
+
     if args.teacher == args.student and args.student == 'IQFormer':
-        if args.student_config is None or args.student_config == 'standard':
-            print('  ⚠ Teacher 和 Student 都是标准 IQFormer — '
-                  '蒸馏无意义 (架构相同).')
-            print('  请使用 --student_config tiny/small/medium 指定小型化配置.')
+        if not args.student_weight and (args.student_config is None or args.student_config == 'standard'):
+            print('  ⚠ Teacher 和 Student 都是标准 IQFormer — 蒸馏无意义.')
+            print('  新策略: --student_weight <pruned.pt>   (标准 Teacher → 剪枝 Student)')
+            print('  旧策略: --student_config tiny/small/medium')
             sys.exit(1)
 
     # ── 类别数 ─────────────────────────────────────────────────────────
@@ -581,31 +600,35 @@ def main():
     num_classes = len(classes)
 
     # ── Student Tag & 保存路径 ────────────────────────────────────────
-    if args.student == 'IQFormer':
+    if args.student_weight:
+        # 新策略: 从剪枝权重文件名派生标识
+        student_bn = os.path.basename(args.student_weight)
+        student_tag = student_bn.replace('.pt', '').replace('weight_', 'IQFormer_')
+    elif args.student == 'IQFormer':
         cfg_label = args.student_config if args.student_config else 'standard'
         student_tag = f'IQFormer_{cfg_label}'
     else:
         student_tag = args.student
 
-    # 剪枝 Teacher → Student: 目录名标注 Teacher 来源, 遵循项目命名规范
-    #   标准蒸馏: ..._KD
-    #   剪枝Teacher蒸馏: ..._KD_pruned_{s|u}_{ratio}  (与 weight_pruned_{s|u}_{ratio}.pt 命名一致)
-    teacher_label = ''
-    if args.teacher_is_pruned:
+    # 目录命名: 标注蒸馏策略
+    #   新策略 (剪枝→蒸馏): ..._KD_distilled
+    #   旧策略 (标准→变体): ..._KD
+    if args.student_weight:
+        teacher_label = '_distilled'  # 剪枝 Student 通过蒸馏恢复精度
+    elif args.teacher_is_pruned:
         teacher_bn = os.path.basename(args.teacher_weight)
-        # 匹配旧命名: weight_pruned_s_0.90.pt / weight_pruned_u_0.30.pt
         m = re.search(r'(pruned_[us]_\d+\.\d+)', teacher_bn)
         if m:
             teacher_label = f'_{m.group(1)}'
         else:
-            # 匹配层级剪枝命名: weight_hierarchical_d0.2_e0.3[_a0.25][_ft].pt
             m = re.search(r'hierarchical_([\w.\-]+)\.pt$', teacher_bn)
             if m:
-                # 去掉 _ft 后缀 (微调状态不属于架构标记)
                 params = m.group(1).replace('_ft', '')
                 teacher_label = f'_hierarchical_{params}'
             else:
                 teacher_label = '_pruned_unknown'
+    else:
+        teacher_label = ''
 
     model_tag = f'model_{args.dataset}_{args.num_epochs}_{args.batch_size}_{args.lr}_{student_tag}_KD{teacher_label}'
     if args.comment:
@@ -623,7 +646,10 @@ def main():
     if args.teacher_is_pruned:
         print(f'    📎 目录后缀将标记剪枝信息')
     print(f'  Student:  {student_tag}')
-    if args.student == 'IQFormer':
+    if args.student_weight:
+        print(f'    策略: 标准 Teacher → 剪枝 Student (蒸馏恢复精度)')
+        print(f'    权重: {args.student_weight}')
+    elif args.student == 'IQFormer':
         cfg = IQFORMER_STUDENT_CONFIGS.get(args.student_config, {})
         print(f'    embed_dims={cfg.get("embed_dims", [64,64,64])}  '
               f'layers={cfg.get("model_layers", [2,3,2])}  '
@@ -668,12 +694,18 @@ def main():
     # 3. 构建 Student
     # ═══════════════════════════════════════════════════════════════════════
     print('\n[3/5] 构建 Student 模型...')
-    student = build_student(args.student, num_classes, args.student_config)
+    student = build_student(
+        args.student, num_classes, args.student_config,
+        student_weight=args.student_weight,
+        dataset_name=args.dataset if args.student_weight else None,
+        device=args.device)
     student = student.to(args.device)
     student_params = sum(p.numel() for p in student.parameters())
-    print(f'  Student 参数: {student_params:,}')
-    print(f'  压缩比:       {teacher_params/student_params:.2f}x '
-          f'({(1-student_params/teacher_params)*100:.1f}% 减少)')
+    if teacher_params > student_params:
+        print(f'  压缩比:       {teacher_params/student_params:.2f}x '
+              f'({(1-student_params/teacher_params)*100:.1f}% 减少)')
+    else:
+        print(f'  注: Student 参数 ≥ Teacher — 蒸馏用于精度恢复')
 
     # ═══════════════════════════════════════════════════════════════════════
     # 4. 蒸馏训练
@@ -758,8 +790,12 @@ def main():
     # ═══════════════════════════════════════════════════════════════════════
     print(f'\n[5/5] 最终测试 (加载最佳 Student 权重)...')
 
-    # 加载最佳 Student
-    best_student = build_student(args.student, num_classes, args.student_config)
+    # 加载最佳 Student (剪枝→蒸馏策略时需用权重加载, 非预设构建)
+    best_student = build_student(
+        args.student, num_classes, args.student_config,
+        student_weight=args.student_weight,
+        dataset_name=args.dataset if args.student_weight else None,
+        device='cpu')
     best_student.load_state_dict(
         torch.load(os.path.join(model_save_path, 'weight.pt'),
                    map_location='cpu'))
